@@ -1,8 +1,8 @@
 //! MCP `bench` tool.
 //!
-//! Bench is intentionally marked unverified: it measures spawn/IPC/replay
-//! speed, but does not compare outputs. Callers must run `diff` first or use
-//! the future `bench --verify` mode.
+//! By default bench measures spawn/IPC/replay speed and stays unverified. With
+//! `verify:true` it runs a separate live pass comparing original and port
+//! outputs using diff's canonical comparison semantics.
 
 const std = @import("std");
 const tool = @import("tool.zig");
@@ -23,6 +23,7 @@ const allowed_args = [_][]const u8{
     "ping_samples",
     "cold_runs",
     "timeout_ms",
+    "verify",
 };
 
 const Args = struct {
@@ -33,6 +34,7 @@ const Args = struct {
     ping_samples: u64 = 200,
     cold_runs: u64 = 3,
     timeout_ms: u64 = default_timeout_ms,
+    verify: bool = false,
 };
 
 const PercentilesOut = struct {
@@ -62,9 +64,11 @@ const BenchOut = struct {
     original: SideOut,
     port: SideOut,
     verdict: []const u8,
-    /// Bench measures time only; output equivalence is `diff`'s job.
     verified: bool,
     verification: []const u8,
+    total_cases: u64,
+    verified_cases: u64,
+    mismatched_cases: u64,
 };
 
 pub fn run(ctx: *tool.Context, args: std.json.Value) !tool.Outcome {
@@ -76,6 +80,7 @@ pub fn run(ctx: *tool.Context, args: std.json.Value) !tool.Outcome {
     const parsed = parseArgs(args) catch |err| {
         return switch (err) {
             error.ExpectedString => usageOutcome(ctx, "root and unit must be strings", .{}),
+            error.ExpectedBool => usageOutcome(ctx, "verify must be a boolean", .{}),
             error.ExpectedInteger => usageOutcome(
                 ctx,
                 "rounds, warmup, ping_samples, cold_runs, and timeout_ms must be integers",
@@ -108,13 +113,14 @@ pub fn run(ctx: *tool.Context, args: std.json.Value) !tool.Outcome {
         .warmup = @intCast(parsed.warmup),
         .ping_samples = @intCast(parsed.ping_samples),
         .cold_runs = @intCast(parsed.cold_runs),
+        .verify = parsed.verify,
     }, &failure) catch |err| {
         defer failure.deinit(ctx.gpa);
         return runner_failure.toOutcome(
             ctx,
             failure.kind,
             failure.message,
-            null,
+            failure.case_label,
             failure.stderr_tail,
             failure.stderr_total,
             err,
@@ -123,16 +129,31 @@ pub fn run(ctx: *tool.Context, args: std.json.Value) !tool.Outcome {
     defer result.deinit(ctx.gpa);
 
     const data = try resultData(ctx.arena, &result);
-    const summary = try std.fmt.allocPrint(
-        ctx.arena,
-        "bench: {s} (UNVERIFIED: outputs were not compared; run diff first)",
-        .{result.unit},
-    );
+    const summary = if (!parsed.verify)
+        try std.fmt.allocPrint(
+            ctx.arena,
+            "bench: {s} (UNVERIFIED: outputs were not compared; run diff first)",
+            .{result.unit},
+        )
+    else if (result.mismatched_cases > 0)
+        try std.fmt.allocPrint(
+            ctx.arena,
+            "bench: {s} (MISMATCH: {d}/{d} cases differed; run diff for details)",
+            .{ result.unit, result.mismatched_cases, result.total_cases },
+        )
+    else
+        try std.fmt.allocPrint(
+            ctx.arena,
+            "bench: {s} (VERIFIED: outputs matched for {d} cases)",
+            .{ result.unit, result.total_cases },
+        );
 
     return .{ .ok = .{ .summary = summary, .data = data } };
 }
 
-fn parseArgs(args: std.json.Value) tool.ArgumentError!Args {
+const ParseError = tool.ArgumentError || error{ExpectedBool};
+
+fn parseArgs(args: std.json.Value) ParseError!Args {
     return .{
         .root = (try tool.strictString(args, "root")) orelse ".",
         .unit = (try tool.strictString(args, "unit")) orelse "slugify",
@@ -141,11 +162,20 @@ fn parseArgs(args: std.json.Value) tool.ArgumentError!Args {
         .ping_samples = (try tool.strictUint(args, "ping_samples", 1, 100_000)) orelse 200,
         .cold_runs = (try tool.strictUint(args, "cold_runs", 1, 100)) orelse 3,
         .timeout_ms = (try tool.strictUint(args, "timeout_ms", 1, max_timeout_ms)) orelse default_timeout_ms,
+        .verify = (try strictBool(args, "verify")) orelse false,
+    };
+}
+
+fn strictBool(value: std.json.Value, key: []const u8) error{ExpectedBool}!?bool {
+    const found = tool.get(value, key) orelse return null;
+    return switch (found) {
+        .bool => |flag| flag,
+        else => error.ExpectedBool,
     };
 }
 
 fn resultData(arena: std.mem.Allocator, result: *const bench.Result) !std.json.Value {
-    const output = toOutput(result);
+    const output = try toOutput(arena, result);
     const bytes = try std.json.Stringify.valueAlloc(arena, output, .{});
     return std.json.parseFromSliceLeaky(
         std.json.Value,
@@ -155,14 +185,31 @@ fn resultData(arena: std.mem.Allocator, result: *const bench.Result) !std.json.V
     );
 }
 
-fn toOutput(result: *const bench.Result) BenchOut {
+fn toOutput(arena: std.mem.Allocator, result: *const bench.Result) !BenchOut {
+    const verification = if (!result.verify)
+        "bench measures speed only; run diff to compare outputs"
+    else if (result.mismatched_cases > 0)
+        try std.fmt.allocPrint(
+            arena,
+            "outputs differed for {d} of {d} cases; run diff for details",
+            .{ result.mismatched_cases, result.total_cases },
+        )
+    else
+        try std.fmt.allocPrint(
+            arena,
+            "outputs matched for {d} cases (live diff)",
+            .{result.total_cases},
+        );
     return .{
         .unit = result.unit,
         .original = toSide(result.original),
         .port = toSide(result.port),
         .verdict = result.verdict,
-        .verified = false,
-        .verification = "bench measures speed only; run diff to compare outputs",
+        .verified = result.verified,
+        .verification = verification,
+        .total_cases = result.total_cases,
+        .verified_cases = result.verified_cases,
+        .mismatched_cases = result.mismatched_cases,
     };
 }
 
@@ -282,4 +329,118 @@ fn objectWith(ctx: *tool.Context, key: []const u8, value: std.json.Value) !std.j
     var object: std.json.ObjectMap = .empty;
     try object.put(ctx.arena, key, value);
     return object;
+}
+
+test "bench rejects non-boolean verify" {
+    var harness: TestHarness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    var ctx = harness.context();
+
+    const string_outcome = try run(&ctx, .{ .object = try objectWith(&ctx, "verify", .{ .string = "yes" }) });
+    const string_failure = switch (string_outcome) {
+        .fail => |failure| failure,
+        .ok => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqualStrings("ZA_E_USAGE", string_failure.code);
+    try std.testing.expect(std.mem.indexOf(u8, string_failure.message, "verify") != null);
+
+    const int_outcome = try run(&ctx, .{ .object = try objectWith(&ctx, "verify", .{ .integer = 1 }) });
+    const int_failure = switch (int_outcome) {
+        .fail => |failure| failure,
+        .ok => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqualStrings("ZA_E_USAGE", int_failure.code);
+}
+
+test "bench parses verify default and explicit booleans" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const empty = try parseArgs(.{ .object = .empty });
+    try std.testing.expect(!empty.verify);
+
+    var false_obj: std.json.ObjectMap = .empty;
+    try false_obj.put(arena, "verify", .{ .bool = false });
+    const explicit_false = try parseArgs(.{ .object = false_obj });
+    try std.testing.expect(!explicit_false.verify);
+
+    var true_obj: std.json.ObjectMap = .empty;
+    try true_obj.put(arena, "verify", .{ .bool = true });
+    const explicit_true = try parseArgs(.{ .object = true_obj });
+    try std.testing.expect(explicit_true.verify);
+}
+
+fn dummySide() bench.Side {
+    return .{
+        .cold_start_ms = 1.0,
+        .ipc_us = .{ .p50 = 1, .p95 = 2, .p99 = 3 },
+        .per_case_us = .{ .p50 = 4, .p95 = 5, .p99 = 6 },
+        .pure_execution_us = 3,
+        .throughput = 10.0,
+        .elapsed_ms = 2.0,
+        .samples = .{ .cold_start = 1, .ipc = 2, .per_case = 21 },
+    };
+}
+
+test "bench output keeps unverified and verified contract fields" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var dummy_arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer dummy_arena.deinit();
+
+    var result = bench.Result{
+        .unit = "slugify",
+        .original = dummySide(),
+        .port = dummySide(),
+        .verdict = "ship",
+        .verify = false,
+        .verified = false,
+        .total_cases = 21,
+        .verified_cases = 0,
+        .mismatched_cases = 0,
+        .arena = &dummy_arena,
+    };
+    const unverified = try toOutput(arena, &result);
+    try std.testing.expect(!unverified.verified);
+    try std.testing.expectEqualStrings("ship", unverified.verdict);
+    try std.testing.expectEqualStrings(
+        "bench measures speed only; run diff to compare outputs",
+        unverified.verification,
+    );
+    try std.testing.expectEqual(@as(u64, 21), unverified.total_cases);
+    try std.testing.expectEqual(@as(u64, 0), unverified.verified_cases);
+    try std.testing.expectEqual(@as(u64, 0), unverified.mismatched_cases);
+
+    result.verify = true;
+    result.verified = true;
+    result.verified_cases = 21;
+    result.verdict = "ship";
+    const verified = try toOutput(arena, &result);
+    try std.testing.expect(verified.verified);
+    try std.testing.expectEqualStrings("ship", verified.verdict);
+    try std.testing.expectEqualStrings("outputs matched for 21 cases (live diff)", verified.verification);
+    try std.testing.expectEqual(@as(u64, 21), verified.verified_cases);
+
+    result.verified = false;
+    result.verified_cases = 18;
+    result.mismatched_cases = 3;
+    result.verdict = "mismatch";
+    const mismatched = try toOutput(arena, &result);
+    try std.testing.expect(!mismatched.verified);
+    try std.testing.expectEqualStrings("mismatch", mismatched.verdict);
+    try std.testing.expectEqualStrings(
+        "outputs differed for 3 of 21 cases; run diff for details",
+        mismatched.verification,
+    );
+    try std.testing.expectEqual(@as(u64, 3), mismatched.mismatched_cases);
+
+    const data = try resultData(arena, &result);
+    try std.testing.expectEqualStrings("mismatch", tool.getString(data, "verdict").?);
+    try std.testing.expectEqual(false, tool.getBool(data, "verified").?);
+    try std.testing.expectEqual(@as(i64, 21), tool.getInt(data, "total_cases").?);
+    try std.testing.expectEqual(@as(i64, 18), tool.getInt(data, "verified_cases").?);
+    try std.testing.expectEqual(@as(i64, 3), tool.getInt(data, "mismatched_cases").?);
 }

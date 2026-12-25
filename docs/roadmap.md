@@ -18,7 +18,7 @@ envelope, `doctor`, installed-stdlib `zig_api`, index cache, unit tests, and the
 Node protocol smoke test work with Zig 0.17.1. Phase 1 has started: the
 `analyze`/`record`/`diff` result schemas and the first `slugify` fixture
 (Python original, Zig subprocess port, leak tests, reference diff, and a
-supervised runner with 53 tests) are in place. MCP `record`, `lock`, `diff`,
+supervised runner with 57 tests: 28 fixture + 29 shared-core) are in place. MCP `record`, `lock`, `diff`,
 `bench`, `fuzz`, and `gate` now call the shared core for `slugify`; recorded diff
 never spawns the original, fuzz is seeded multi-round generation/replay with
 bounded shrinking and keep/dedupe, and gate is recorded-only with

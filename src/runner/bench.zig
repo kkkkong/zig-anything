@@ -11,6 +11,7 @@
 const std = @import("std");
 const runner = @import("runner.zig");
 const diff = @import("diff.zig");
+const canonical = @import("canonical.zig");
 
 const Child = std.process.Child;
 
@@ -25,6 +26,9 @@ pub const Options = struct {
     warmup: usize = 1,
     ping_samples: usize = 200,
     cold_runs: usize = 3,
+    /// Opt-in separate live pass that compares original vs port outputs with
+    /// diff's canonical comparison semantics.
+    verify: bool = false,
 };
 
 pub const Percentiles = struct {
@@ -55,6 +59,11 @@ pub const Result = struct {
     original: Side,
     port: Side,
     verdict: []const u8,
+    verify: bool = false,
+    verified: bool = false,
+    total_cases: u64 = 0,
+    verified_cases: u64 = 0,
+    mismatched_cases: u64 = 0,
     /// Owns the replay/case allocations. Call deinit with the parent allocator.
     arena: *std.heap.ArenaAllocator,
 
@@ -69,6 +78,7 @@ pub const Result = struct {
 pub const Failure = struct {
     kind: diff.FailureKind = .none,
     message: []const u8 = "",
+    case_label: ?[]const u8 = null,
     stderr_tail: []const u8 = "",
     stderr_total: u64 = 0,
     arena: ?*std.heap.ArenaAllocator = null,
@@ -177,14 +187,276 @@ pub fn run(
         .side_name = "port",
     }, failure);
 
+    const timing_verdict = verdict(original, port);
+    var summary = summarizeResult(
+        false,
+        timing_verdict,
+        @intCast(cases.items.len),
+        0,
+        0,
+    );
+    if (options.verify) {
+        const stats = try verifyOutputs(
+            gpa,
+            allocator,
+            io,
+            options,
+            cases.items,
+            deadline,
+            failure,
+        );
+        summary = summarizeResult(
+            true,
+            timing_verdict,
+            stats.total,
+            stats.passed,
+            stats.failed,
+        );
+    }
+
     failure.arena = null;
     return .{
         .unit = options.unit,
         .original = original,
         .port = port,
-        .verdict = verdict(original, port),
+        .verdict = summary.verdict,
+        .verify = options.verify,
+        .verified = summary.verified,
+        .total_cases = summary.total_cases,
+        .verified_cases = summary.verified_cases,
+        .mismatched_cases = summary.mismatched_cases,
         .arena = arena_state,
     };
+}
+
+const VerificationSummary = struct {
+    verdict: []const u8,
+    verified: bool,
+    total_cases: u64,
+    verified_cases: u64,
+    mismatched_cases: u64,
+};
+
+fn summarizeResult(
+    verify_requested: bool,
+    timing_verdict: []const u8,
+    total_cases: u64,
+    verified_cases: u64,
+    mismatched_cases: u64,
+) VerificationSummary {
+    if (!verify_requested) {
+        return .{
+            .verdict = timing_verdict,
+            .verified = false,
+            .total_cases = total_cases,
+            .verified_cases = 0,
+            .mismatched_cases = 0,
+        };
+    }
+    const mismatched = mismatched_cases;
+    return .{
+        .verdict = if (mismatched > 0) "mismatch" else timing_verdict,
+        .verified = total_cases > 0 and mismatched == 0 and verified_cases == total_cases,
+        .total_cases = total_cases,
+        .verified_cases = verified_cases,
+        .mismatched_cases = mismatched,
+    };
+}
+
+const VerificationStats = struct {
+    total: u64,
+    passed: u64,
+    failed: u64,
+};
+
+fn verifyOutputs(
+    scratch_gpa: std.mem.Allocator,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    options: Options,
+    cases: []const diff.Case,
+    deadline: ?std.Io.Timestamp,
+    failure: *Failure,
+) Error!VerificationStats {
+    var original = runner.Driver.create(allocator, io, .{
+        .argv = options.original_argv,
+        .timeout_ms = options.timeout_ms,
+    }) catch |err| {
+        failure.kind = .process;
+        failure.message = try std.fmt.allocPrint(
+            allocator,
+            "cannot spawn original driver for verification: {s}",
+            .{@errorName(err)},
+        );
+        return error.Process;
+    };
+    defer original.deinit();
+
+    var port = runner.Driver.create(allocator, io, .{
+        .argv = options.port_argv,
+        .timeout_ms = options.timeout_ms,
+    }) catch |err| {
+        failure.kind = .process;
+        failure.message = try std.fmt.allocPrint(
+            allocator,
+            "cannot spawn port driver for verification: {s}",
+            .{@errorName(err)},
+        );
+        return error.Process;
+    };
+    defer port.deinit();
+
+    var passed: u64 = 0;
+    var failed: u64 = 0;
+    for (cases) |case| {
+        const timeout_ms = try effectiveTimeout(
+            allocator,
+            failure,
+            deadline,
+            options.timeout_ms,
+            io,
+            "verification",
+            "live verification",
+        );
+        original.setTimeout(timeout_ms);
+        port.setTimeout(timeout_ms);
+
+        // Response lines, parsed outcomes, and mismatch work are per-case
+        // scratch backed directly by gpa, so deinit returns every node and
+        // memory stays bounded. Failure diagnostics and drivers still use the
+        // long-lived result arena.
+        var case_arena_state = std.heap.ArenaAllocator.init(scratch_gpa);
+        defer case_arena_state.deinit();
+        const case_arena = case_arena_state.allocator();
+
+        const original_line = original.request(case_arena, case.wire_line) catch |err| {
+            return verifyRequestFailure(allocator, failure, original, "original", case.label, err);
+        };
+        const original_outcome = try parseVerifyResponse(
+            case_arena,
+            allocator,
+            original_line,
+            case.request,
+            "original",
+            case.label,
+            failure,
+            original,
+        );
+
+        const port_line = port.request(case_arena, case.wire_line) catch |err| {
+            return verifyRequestFailure(allocator, failure, port, "port", case.label, err);
+        };
+        const port_outcome = try parseVerifyResponse(
+            case_arena,
+            allocator,
+            port_line,
+            case.request,
+            "port",
+            case.label,
+            failure,
+            port,
+        );
+
+        if (try outcomesMatch(case_arena, original_outcome, port_outcome)) {
+            passed += 1;
+        } else {
+            failed += 1;
+        }
+    }
+
+    return .{
+        .total = @intCast(cases.len),
+        .passed = passed,
+        .failed = failed,
+    };
+}
+
+fn parseVerifyResponse(
+    scratch: std.mem.Allocator,
+    failure_allocator: std.mem.Allocator,
+    line: []const u8,
+    request: std.json.Value,
+    side: []const u8,
+    label: []const u8,
+    failure: *Failure,
+    driver: *runner.Driver,
+) Error!std.json.Value {
+    diff.ensureResponseId(scratch, line, request) catch |err| {
+        failure.kind = .protocol;
+        failure.case_label = try failure_allocator.dupe(u8, label);
+        failure.message = if (err == error.ResponseIdMismatch)
+            try std.fmt.allocPrint(failure_allocator, "{s} response id does not match the request id", .{side})
+        else
+            try std.fmt.allocPrint(failure_allocator, "{s} returned a malformed JSON response", .{side});
+        attachVerifyStderr(failure_allocator, failure, driver);
+        return error.Harness;
+    };
+    return diff.expectFromResponse(scratch, line) catch {
+        failure.kind = .protocol;
+        failure.case_label = try failure_allocator.dupe(u8, label);
+        failure.message = try std.fmt.allocPrint(
+            failure_allocator,
+            "{s} returned a malformed JSON response",
+            .{side},
+        );
+        attachVerifyStderr(failure_allocator, failure, driver);
+        return error.Harness;
+    };
+}
+
+fn attachVerifyStderr(
+    allocator: std.mem.Allocator,
+    failure: *Failure,
+    driver: *runner.Driver,
+) void {
+    failure.stderr_total = driver.stderrTotal();
+    failure.stderr_tail = driver.stderrTail(allocator) catch "";
+}
+
+fn verifyRequestFailure(
+    allocator: std.mem.Allocator,
+    failure: *Failure,
+    driver: *runner.Driver,
+    side: []const u8,
+    label: []const u8,
+    err: anyerror,
+) Error {
+    failure.kind = switch (err) {
+        error.Timeout => .timeout,
+        error.EndOfStream => .process,
+        error.ResponseTooLong, error.ReadFailed, error.WriteFailed => .process,
+        else => .protocol,
+    };
+    failure.case_label = try allocator.dupe(u8, label);
+    if (err != error.Timeout and err != error.EndOfStream) driver.kill();
+    driver.waitForExit();
+    attachVerifyStderr(allocator, failure, driver);
+
+    const detail = switch (err) {
+        error.Timeout => "timed out",
+        error.EndOfStream => "driver_exit: exited before sending a response",
+        error.ResponseTooLong => "response exceeded the 1 MiB line buffer",
+        error.ReadFailed => "stdout read failed",
+        error.WriteFailed => "stdin write failed",
+        error.OutOfMemory => "out of memory",
+        else => "request failed",
+    };
+    failure.message = std.fmt.allocPrint(
+        allocator,
+        "{s} driver: case {s} {s}",
+        .{ side, label, detail },
+    ) catch "";
+    return error.Process;
+}
+
+fn outcomesMatch(
+    allocator: std.mem.Allocator,
+    expected: std.json.Value,
+    actual: std.json.Value,
+) !bool {
+    const mismatches = try canonical.collect(allocator, expected, actual);
+    defer canonical.freeMismatches(allocator, mismatches);
+    return mismatches.len == 0;
 }
 
 fn verdict(original: Side, port: Side) []const u8 {
@@ -596,4 +868,74 @@ test "median uses the middle sample" {
     try case_samples.append(200);
     try std.testing.expectEqual(@as(usize, 3), case_samples.items.len);
     try std.testing.expectEqual(@as(u64, 200), medianNs(case_samples.items));
+}
+
+test "verify summary preserves timing verdict unless outputs mismatch" {
+    const unverified = summarizeResult(false, "ship", 21, 9, 9);
+    try std.testing.expect(!unverified.verified);
+    try std.testing.expectEqualStrings("ship", unverified.verdict);
+    try std.testing.expectEqual(@as(u64, 21), unverified.total_cases);
+    try std.testing.expectEqual(@as(u64, 0), unverified.verified_cases);
+    try std.testing.expectEqual(@as(u64, 0), unverified.mismatched_cases);
+
+    const all_match = summarizeResult(true, "ship", 21, 21, 0);
+    try std.testing.expect(all_match.verified);
+    try std.testing.expectEqualStrings("ship", all_match.verdict);
+    try std.testing.expectEqual(@as(u64, 21), all_match.verified_cases);
+    try std.testing.expectEqual(@as(u64, 0), all_match.mismatched_cases);
+
+    const mismatch = summarizeResult(true, "ship", 21, 18, 3);
+    try std.testing.expect(!mismatch.verified);
+    try std.testing.expectEqualStrings("mismatch", mismatch.verdict);
+    try std.testing.expectEqual(@as(u64, 3), mismatch.mismatched_cases);
+
+    const incomplete = summarizeResult(true, "ship", 21, 20, 0);
+    try std.testing.expect(!incomplete.verified);
+
+    const empty = summarizeResult(true, "inconclusive", 0, 0, 0);
+    try std.testing.expect(!empty.verified);
+}
+
+test "verification reuses diff response checks and canonical outcome comparison" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const request = try std.json.parseFromSliceLeaky(
+        std.json.Value,
+        arena,
+        "{\"id\":7,\"fn\":\"slugify\"}",
+        .{ .allocate = .alloc_always },
+    );
+    const original_line =
+        "{\"id\":7,\"ok\":{\"t\":\"map\",\"order\":\"sorted\",\"v\":[{\"k\":{\"t\":\"string\",\"v\":\"a\"},\"v\":{\"t\":\"int\",\"v\":\"1\"}}]}}";
+    const port_same_line =
+        "{\"ok\":{\"v\":[{\"v\":{\"t\":\"int\",\"v\":\"1\"},\"k\":{\"v\":\"a\",\"t\":\"string\"}}],\"order\":\"sorted\",\"t\":\"map\"},\"id\":7}";
+    try diff.ensureResponseId(arena, original_line, request);
+    try diff.ensureResponseId(arena, port_same_line, request);
+    const original_outcome = try diff.expectFromResponse(arena, original_line);
+    const port_same_outcome = try diff.expectFromResponse(arena, port_same_line);
+    try std.testing.expect(try outcomesMatch(arena, original_outcome, port_same_outcome));
+
+    const port_diff_line =
+        "{\"id\":7,\"ok\":{\"t\":\"map\",\"order\":\"sorted\",\"v\":[{\"k\":{\"t\":\"string\",\"v\":\"a\"},\"v\":{\"t\":\"int\",\"v\":\"2\"}}]}}";
+    const port_diff_outcome = try diff.expectFromResponse(arena, port_diff_line);
+    try std.testing.expect(!try outcomesMatch(arena, original_outcome, port_diff_outcome));
+
+    const err_line =
+        "{\"id\":7,\"err\":{\"t\":\"error\",\"name\":\"TypeError\",\"message\":\"bad\",\"code\":null,\"fields\":{}}}";
+    const err_same_line =
+        "{\"err\":{\"fields\":{},\"code\":null,\"message\":\"bad\",\"name\":\"TypeError\",\"t\":\"error\"},\"id\":7}";
+    const err_other_line =
+        "{\"id\":7,\"err\":{\"t\":\"error\",\"name\":\"ValueError\",\"message\":\"bad\",\"code\":null,\"fields\":{}}}";
+    const err_outcome = try diff.expectFromResponse(arena, err_line);
+    const err_same_outcome = try diff.expectFromResponse(arena, err_same_line);
+    const err_other_outcome = try diff.expectFromResponse(arena, err_other_line);
+    try std.testing.expect(try outcomesMatch(arena, err_outcome, err_same_outcome));
+    try std.testing.expect(!try outcomesMatch(arena, err_outcome, err_other_outcome));
+
+    const wrong_id_line = "{\"id\":8,\"ok\":{\"t\":\"string\",\"v\":\"x\"}}";
+    try std.testing.expectError(
+        error.ResponseIdMismatch,
+        diff.ensureResponseId(arena, wrong_id_line, request),
+    );
 }

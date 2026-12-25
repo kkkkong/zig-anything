@@ -206,6 +206,7 @@ try {
   }
   const gateTool = tools.find((tool) => tool.name === "gate");
   const lockTool = tools.find((tool) => tool.name === "lock");
+  const benchTool = tools.find((tool) => tool.name === "bench");
   const analyzeTool = tools.find((tool) => tool.name === "analyze");
   assert(analyzeTool, "tools/list missing analyze tool entry");
   assert(analyzeTool?.annotations?.readOnlyHint === true, "analyze readOnlyHint should be true");
@@ -241,6 +242,18 @@ try {
   assert(
     gateTool?.inputSchema?.properties?.build_matrix?.type === "array",
     "gate schema missing build_matrix",
+  );
+  assert(
+    benchTool?.inputSchema?.properties?.verify?.type === "boolean",
+    "bench schema missing boolean verify",
+  );
+  assert(
+    benchTool?.inputSchema?.properties?.verify?.default === false,
+    "bench verify default should be false",
+  );
+  assert(
+    benchTool?.inputSchema?.additionalProperties === false,
+    "bench schema should reject additionalProperties",
   );
   assert(names.includes("report"), "tools/list missing report");
   assert(names.includes("map"), "tools/list missing map");
@@ -1632,6 +1645,133 @@ def risky(
     assert(typeof diff?.port_hash === "string" && /^sha256:[0-9a-f]{64}$/.test(diff.port_hash), "diff port_hash malformed");
     assert(diff?.stale === false, "diff stale should be false");
 
+    const benchEchoPortName = process.platform === "win32" ? "echo-port.exe" : "echo-port";
+    const makeBenchSlugifyWorkspace = (prefix) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+      const sourceRoot = path.join(process.cwd(), "fixtures", "slugify");
+      const targetRoot = path.join(root, "fixtures", "slugify");
+      fs.cpSync(sourceRoot, targetRoot, {
+        recursive: true,
+        filter: (entry) => {
+          const base = path.basename(entry);
+          return base !== ".zig-cache" && base !== "zig-out" && base !== "__pycache__";
+        },
+      });
+      const portDir = path.join(targetRoot, "zig", "zig-out", "bin");
+      fs.mkdirSync(portDir, { recursive: true });
+      const portPath = path.join(portDir, portName);
+      fs.copyFileSync(
+        path.join(process.cwd(), "fixtures", "slugify", "zig", "zig-out", "bin", portName),
+        portPath,
+      );
+      if (process.platform !== "win32") fs.chmodSync(portPath, 0o755);
+      return {
+        root,
+        portPath,
+        driverPath: path.join(targetRoot, "python", "driver.py"),
+        casesPath: path.join(targetRoot, "cases", "cases.jsonl"),
+      };
+    };
+    const assertBenchSide = (label, side, expected = {}) => {
+      const fields = [
+        "cold_start_ms",
+        "ipc_us",
+        "per_case_us",
+        "pure_execution_us",
+        "throughput",
+        "elapsed_ms",
+        "samples",
+      ];
+      assert(side && typeof side === "object", `${label}: timing side missing`);
+      for (const field of fields) {
+        assert(
+          Object.prototype.hasOwnProperty.call(side, field),
+          `${label}: timing field ${field} missing`,
+        );
+      }
+      for (const field of ["cold_start_ms", "throughput", "elapsed_ms"]) {
+        assert(
+          typeof side[field] === "number" && Number.isFinite(side[field]) && side[field] >= 0,
+          `${label}: ${field} invalid: ${side[field]}`,
+        );
+      }
+      assert(
+        typeof side.pure_execution_us === "number" &&
+          Number.isFinite(side.pure_execution_us) &&
+          side.pure_execution_us >= 0,
+        `${label}: pure_execution_us invalid: ${side.pure_execution_us}`,
+      );
+      for (const field of ["ipc_us", "per_case_us"]) {
+        for (const percentile of ["p50", "p95", "p99"]) {
+          const value = side[field]?.[percentile];
+          assert(
+            typeof value === "number" && Number.isFinite(value) && value >= 0,
+            `${label}: ${field}.${percentile} invalid: ${value}`,
+          );
+        }
+      }
+      assert(side.samples && typeof side.samples === "object", `${label}: samples missing`);
+      for (const field of ["cold_start", "ipc", "per_case"]) {
+        assert(
+          Number.isInteger(side.samples[field]) && side.samples[field] >= 1,
+          `${label}: samples.${field} invalid: ${side.samples[field]}`,
+        );
+      }
+      for (const field of ["cold_start", "ipc", "per_case"]) {
+        if (expected[field] !== undefined) {
+          assert(
+            side.samples[field] === expected[field],
+            `${label}: samples.${field} should be ${expected[field]}, got ${side.samples[field]}`,
+          );
+        }
+      }
+    };
+    const makeBenchVerificationFailureWorkspace = (prefix, behavior) => {
+      const workspace = makeBenchSlugifyWorkspace(prefix);
+      const failureBody =
+        behavior === "malformed"
+          ? [
+              '        sys.stdout.write("not-json\\n")',
+              "        sys.stdout.flush()",
+              "        continue",
+            ].join("\n")
+          : ["        time.sleep(10)", "        continue"].join("\n");
+      const source = [
+        "import json",
+        "import pathlib",
+        "import sys",
+        "import time",
+        "",
+        'sys.stdin.reconfigure(encoding="utf-8")',
+        'sys.stdout.reconfigure(encoding="utf-8")',
+        "",
+        'counter_path = pathlib.Path(__file__).with_name(".bench_verify_fail_count")',
+        "try:",
+        '    process_number = int(counter_path.read_text(encoding="utf-8")) + 1',
+        "except Exception:",
+        "    process_number = 1",
+        'counter_path.write_text(str(process_number), encoding="utf-8")',
+        "",
+        "for line in sys.stdin:",
+        "    line = line.strip()",
+        "    if not line:",
+        "        continue",
+        "    request = json.loads(line)",
+        '    request_id = request.get("id")',
+        "    if process_number == 3:",
+        failureBody,
+        '    if request.get("fn") == "ping":',
+        '        response = {"id": request_id, "ok": {"t": "string", "v": "pong"}}',
+        "    else:",
+        '        response = {"id": request_id, "ok": {"t": "string", "v": "stub"}}',
+        '    sys.stdout.write(json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\\n")',
+        "    sys.stdout.flush()",
+        "",
+      ].join("\n");
+      fs.writeFileSync(workspace.driverPath, source);
+      return workspace;
+    };
+
     const benchResponse = await request("tools/call", {
       name: "bench",
       arguments: {
@@ -1648,8 +1788,312 @@ def risky(
     const bench = benchResponse.result?.structuredContent?.data;
     assert(bench?.unit === "slugify", "bench data.unit mismatch");
     assert(bench?.verified === false, "bench must report verified=false");
+    assert(
+      ["ship", "inconclusive", "keep_original"].includes(bench?.verdict),
+      `bench unverified verdict should be a timing verdict: ${bench?.verdict}`,
+    );
+    assert(
+      bench?.verification === "bench measures speed only; run diff to compare outputs",
+      `bench unverified verification mismatch: ${bench?.verification}`,
+    );
+    assert(bench?.total_cases === 21, `bench unverified total_cases should be 21, got ${bench?.total_cases}`);
+    assert(bench?.verified_cases === 0, `bench unverified verified_cases should be 0, got ${bench?.verified_cases}`);
+    assert(
+      bench?.mismatched_cases === 0,
+      `bench unverified mismatched_cases should be 0, got ${bench?.mismatched_cases}`,
+    );
     assert(bench?.original?.samples?.per_case === 21, "bench original per_case samples should be 21");
     assert(bench?.port?.samples?.per_case === 21, "bench port per_case samples should be 21");
+    assertBenchSide("bench unverified original", bench?.original, {
+      cold_start: 1,
+      ipc: 2,
+      per_case: 21,
+    });
+    assertBenchSide("bench unverified port", bench?.port, {
+      cold_start: 1,
+      ipc: 2,
+      per_case: 21,
+    });
+
+    const verifiedBenchResponse = await request("tools/call", {
+      name: "bench",
+      arguments: {
+        root: ".",
+        unit: "slugify",
+        rounds: 1,
+        warmup: 0,
+        ping_samples: 2,
+        cold_runs: 1,
+        timeout_ms: 30_000,
+        verify: true,
+      },
+    });
+    assert(
+      verifiedBenchResponse.result?.isError === false,
+      `bench verify returned isError: ${textOf(verifiedBenchResponse)}`,
+    );
+    const verifiedBench = verifiedBenchResponse.result?.structuredContent?.data;
+    assert(verifiedBench?.unit === "slugify", "bench verify data.unit mismatch");
+    assert(verifiedBench?.verified === true, `bench verify should be verified=true: ${JSON.stringify(verifiedBench)}`);
+    assert(
+      ["ship", "inconclusive", "keep_original"].includes(verifiedBench?.verdict),
+      `bench verify verdict should be the timing verdict, got ${verifiedBench?.verdict}`,
+    );
+    assert(
+      verifiedBench?.verification === "outputs matched for 21 cases (live diff)",
+      `bench verify verification mismatch: ${verifiedBench?.verification}`,
+    );
+    assert(verifiedBench?.total_cases === 21, `bench verify total_cases should be 21, got ${verifiedBench?.total_cases}`);
+    assert(
+      verifiedBench?.verified_cases === 21,
+      `bench verify verified_cases should be 21, got ${verifiedBench?.verified_cases}`,
+    );
+    assert(
+      verifiedBench?.mismatched_cases === 0,
+      `bench verify mismatched_cases should be 0, got ${verifiedBench?.mismatched_cases}`,
+    );
+    assert(verifiedBench?.original?.samples?.per_case === 21, "bench verify original per_case samples should be 21");
+    assert(verifiedBench?.port?.samples?.per_case === 21, "bench verify port per_case samples should be 21");
+    assertBenchSide("bench verified original", verifiedBench?.original, {
+      cold_start: 1,
+      ipc: 2,
+      per_case: 21,
+    });
+    assertBenchSide("bench verified port", verifiedBench?.port, {
+      cold_start: 1,
+      ipc: 2,
+      per_case: 21,
+    });
+
+    for (const [label, verifyValue] of [
+      ["string", "yes"],
+      ["number", 1],
+    ]) {
+      const response = await request("tools/call", {
+        name: "bench",
+        arguments: {
+          root: ".",
+          unit: "slugify",
+          verify: verifyValue,
+        },
+      });
+      assert(
+        response.result?.isError === true,
+        `bench verify ${label} should fail: ${textOf(response)}`,
+      );
+      const envelope = response.result?.structuredContent;
+      assert(envelope?.ok === false, `bench verify ${label} should return ok=false`);
+      assert(
+        envelope?.error?.code === "ZA_E_USAGE",
+        `bench verify ${label} should return ZA_E_USAGE, got ${envelope?.error?.code}`,
+      );
+      assert(
+        String(envelope?.error?.message ?? "").includes("verify"),
+        `bench verify ${label} error should mention verify: ${JSON.stringify(envelope?.error)}`,
+      );
+    }
+
+    const benchMismatch = makeBenchSlugifyWorkspace("za-bench-mismatch-");
+    try {
+      fs.copyFileSync(
+        path.join(process.cwd(), "fixtures", "echo", "zig", "zig-out", "bin", benchEchoPortName),
+        benchMismatch.portPath,
+      );
+      if (process.platform !== "win32") fs.chmodSync(benchMismatch.portPath, 0o755);
+      const response = await request("tools/call", {
+        name: "bench",
+        arguments: {
+          root: benchMismatch.root,
+          unit: "slugify",
+          rounds: 1,
+          warmup: 0,
+          ping_samples: 2,
+          cold_runs: 1,
+          timeout_ms: 30_000,
+          verify: true,
+        },
+      });
+      assert(
+        response.result?.isError === false,
+        `bench verify mismatch returned isError: ${textOf(response)}`,
+      );
+      const data = response.result?.structuredContent?.data;
+      assert(data?.unit === "slugify", "bench verify mismatch unit mismatch");
+      assert(data?.verified === false, "bench verify mismatch must not report verified=true");
+      assert(data?.verdict === "mismatch", `bench verify mismatch verdict should be mismatch: ${data?.verdict}`);
+      assert(data?.total_cases === 21, `bench verify mismatch total_cases should be 21: ${data?.total_cases}`);
+      const mismatched = data?.mismatched_cases;
+      assert(
+        Number.isInteger(mismatched) && mismatched > 0,
+        `bench verify mismatch mismatched_cases should be > 0: ${mismatched}`,
+      );
+      assert(
+        Number.isInteger(data?.verified_cases) && data.verified_cases + mismatched === data.total_cases,
+        `bench verify mismatch counts mismatch: ${JSON.stringify(data)}`,
+      );
+      assert(
+        data?.verification ===
+          `outputs differed for ${mismatched} of ${data.total_cases} cases; run diff for details`,
+        `bench verify mismatch verification string mismatch: ${data?.verification}`,
+      );
+    } finally {
+      fs.rmSync(benchMismatch.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+
+    const benchMalformed = makeBenchVerificationFailureWorkspace(
+      "za-bench-verify-malformed-",
+      "malformed",
+    );
+    try {
+      const response = await request("tools/call", {
+        name: "bench",
+        arguments: {
+          root: benchMalformed.root,
+          unit: "slugify",
+          rounds: 1,
+          warmup: 0,
+          ping_samples: 1,
+          cold_runs: 1,
+          timeout_ms: 30_000,
+          verify: true,
+        },
+      });
+      assert(
+        response.result?.isError === true,
+        `bench malformed verification should fail: ${textOf(response)}`,
+      );
+      const envelope = response.result?.structuredContent;
+      assert(envelope?.ok === false, "bench malformed verification should return ok=false");
+      assert(
+        envelope?.error?.code === "ZA_E_ABORT",
+        `bench malformed verification should return ZA_E_ABORT, got ${envelope?.error?.code}`,
+      );
+      assert(envelope?.data?.verified !== true, "bench malformed verification returned verified=true");
+      assert(
+        String(envelope?.error?.message ?? "").includes("malformed JSON response"),
+        `bench malformed verification message mismatch: ${JSON.stringify(envelope?.error)}`,
+      );
+      assert(
+        String(envelope?.error?.hint ?? "").includes("case "),
+        `bench malformed verification hint should name the case: ${JSON.stringify(envelope?.error)}`,
+      );
+    } finally {
+      fs.rmSync(benchMalformed.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+
+    const benchTimeout = makeBenchVerificationFailureWorkspace(
+      "za-bench-verify-timeout-",
+      "timeout",
+    );
+    try {
+      const response = await request("tools/call", {
+        name: "bench",
+        arguments: {
+          root: benchTimeout.root,
+          unit: "slugify",
+          rounds: 1,
+          warmup: 0,
+          ping_samples: 1,
+          cold_runs: 1,
+          timeout_ms: 3_000,
+          verify: true,
+        },
+      });
+      assert(
+        response.result?.isError === true,
+        `bench timeout verification should fail: ${textOf(response)}`,
+      );
+      const envelope = response.result?.structuredContent;
+      assert(envelope?.ok === false, "bench timeout verification should return ok=false");
+      assert(
+        envelope?.error?.code === "ZA_E_TIMEOUT",
+        `bench timeout verification should return ZA_E_TIMEOUT, got ${envelope?.error?.code}`,
+      );
+      assert(envelope?.data?.verified !== true, "bench timeout verification returned verified=true");
+      assert(
+        String(envelope?.error?.hint ?? "").includes("case "),
+        `bench timeout verification hint should name the case: ${JSON.stringify(envelope?.error)}`,
+      );
+    } finally {
+      fs.rmSync(benchTimeout.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+
+    const benchCanonical = makeBenchSlugifyWorkspace("za-bench-canonical-");
+    try {
+      const originalDriver = fs.readFileSync(benchCanonical.driverPath, "utf8");
+      const reverseHelper = [
+        "def _reverse_keys(value: Any) -> Any:",
+        "    if isinstance(value, dict):",
+        "        return {key: _reverse_keys(value[key]) for key in reversed(list(value.keys()))}",
+        "    if isinstance(value, list):",
+        "        return [_reverse_keys(item) for item in value]",
+        "    return value",
+      ].join("\n");
+      const patchedDriver = originalDriver
+        .replace("def main() -> None:", `${reverseHelper}\n\n\ndef main() -> None:`)
+        .replace(
+          'sys.stdout.write(json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\\n")',
+          'sys.stdout.write(json.dumps(_reverse_keys(response), ensure_ascii=False, separators=(",", ":")) + "\\n")',
+        );
+      assert(
+        patchedDriver !== originalDriver &&
+          patchedDriver.includes("_reverse_keys(response)") &&
+          patchedDriver.includes("def _reverse_keys"),
+        "failed to patch canonical key-order driver",
+      );
+      fs.writeFileSync(benchCanonical.driverPath, patchedDriver);
+      const canonicalCases = fs
+        .readFileSync(benchCanonical.casesPath, "utf8")
+        .trimEnd()
+        .split(/\r?\n/)
+        .map((line) => JSON.parse(line));
+      assert(canonicalCases.length === 21, "canonical workspace cases should be 21");
+      assert(
+        canonicalCases.some((item) => item.fn === "nope") &&
+          canonicalCases.some((item) => !("fn" in item)) &&
+          canonicalCases.some((item) => Array.isArray(item.args) && item.args.length === 0) &&
+          canonicalCases.some((item) => item.args?.[0]?.t === "int"),
+        "canonical workspace should include error outcome cases",
+      );
+      const response = await request("tools/call", {
+        name: "bench",
+        arguments: {
+          root: benchCanonical.root,
+          unit: "slugify",
+          rounds: 1,
+          warmup: 0,
+          ping_samples: 2,
+          cold_runs: 1,
+          timeout_ms: 30_000,
+          verify: true,
+        },
+      });
+      assert(
+        response.result?.isError === false,
+        `bench canonical key-order verification returned isError: ${textOf(response)}`,
+      );
+      const data = response.result?.structuredContent?.data;
+      assert(data?.verified === true, `reordered keys/error outcomes should verify=true: ${JSON.stringify(data)}`);
+      assert(
+        ["ship", "inconclusive", "keep_original"].includes(data?.verdict),
+        `canonical verification verdict should be the timing verdict: ${data?.verdict}`,
+      );
+      assert(data?.total_cases === 21, `canonical verification total_cases should be 21: ${data?.total_cases}`);
+      assert(
+        data?.verified_cases === 21,
+        `canonical verification verified_cases should be 21: ${data?.verified_cases}`,
+      );
+      assert(
+        data?.mismatched_cases === 0,
+        `canonical verification mismatched_cases should be 0: ${data?.mismatched_cases}`,
+      );
+      assert(
+        data?.verification === "outputs matched for 21 cases (live diff)",
+        `canonical verification string mismatch: ${data?.verification}`,
+      );
+    } finally {
+      fs.rmSync(benchCanonical.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
 
     const fuzzResponse = await request("tools/call", {
       name: "fuzz",
@@ -2382,10 +2826,30 @@ def risky(
           );
         }
 
-        // seed omitted in expanded mode is generated and returned.
+        // Seed omitted in expanded mode is generated and returned. Use echo's
+        // int generator: its first generated value is the fixed edge value 0,
+        // which cannot collide with the five echo primary cases. The slugify
+        // string generator can randomly emit "" (already a primary case), so
+        // asserting 22 there was a genuine RNG-dependent test flake.
+        const randomSeedRoot = fs.mkdtempSync(path.join(os.tmpdir(), "za-record-random-seed-"));
+        recordTempDirs.push(randomSeedRoot);
+        fs.cpSync(
+          path.join(process.cwd(), "fixtures", "echo", "python"),
+          path.join(randomSeedRoot, "fixtures", "echo", "python"),
+          {
+            recursive: true,
+            filter: (entry) => path.basename(entry) !== "__pycache__",
+          },
+        );
+        const randomSeedCasesDir = path.join(randomSeedRoot, "fixtures", "echo", "cases");
+        fs.mkdirSync(randomSeedCasesDir, { recursive: true });
+        fs.copyFileSync(
+          path.join(process.cwd(), "fixtures", "echo", "cases", "cases.jsonl"),
+          path.join(randomSeedCasesDir, "cases.jsonl"),
+        );
         const randomSeed = await recordCall("record random seed", {
-          root: recordW1.root,
-          unit: "slugify",
+          root: randomSeedRoot,
+          unit: "echo",
           count: 1,
           dry_run: true,
           timeout_ms: 30_000,
@@ -2394,7 +2858,18 @@ def risky(
           Number.isInteger(randomSeed?.seed) && randomSeed.seed >= 0,
           `expanded record without seed should return a seed: ${randomSeed?.seed}`,
         );
-        assert(randomSeed?.recorded === 22, `random seed recorded should be 22, got ${randomSeed?.recorded}`);
+        assert(
+          randomSeed?.unit === "echo",
+          `random seed workspace unit should be echo: ${randomSeed?.unit}`,
+        );
+        assert(
+          randomSeed?.recorded === 6,
+          `random seed recorded should be 6 (5 primary + 1 generated), got ${randomSeed?.recorded}`,
+        );
+        assert(
+          randomSeed?.quarantined === 0,
+          `random seed echo should quarantine 0 cases, got ${randomSeed?.quarantined}`,
+        );
 
         // extra inputs: 2 new typed inputs + 1 generated + 21 primary = 24.
         const inputsPath = path.join(recordW1.root, "record-inputs.jsonl");
@@ -4088,7 +4563,8 @@ pub fn build(b: *std.Build) void {
         hangNote +
         ", fuzz keep refresh, fuzz mismatch -> ZA_E_GATE, " +
         "fuzz stale/missing hash -> ZA_E_STALE, gate stale -> ZA_E_STALE, gate mismatch -> ZA_E_GATE, " +
-        "gate missing meta/id tamper -> ZA_E_GATE, bench unverified, broken original -> ZA_E_RECORD, " +
+        "gate missing meta/id tamper -> ZA_E_GATE, bench unverified/verify/wrong-type/mismatch/" +
+        "malformed/timeout/canonical, broken original -> ZA_E_RECORD, " +
         "unknown unit -> ZA_E_NOT_FOUND, timeout -> ZA_E_TIMEOUT",
     );
   }

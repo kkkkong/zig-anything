@@ -66,15 +66,16 @@ Python → Zig behavioral fixture with a supervised standalone runner.
 - `fixtures/slugify/runner/` is a standalone supervised Zig runner:
   `diff`/`bench`/`check`, live/recorded modes, stderr drain, watchdog deadlines,
   process-tree kill (POSIX group / Windows Job Object), response-id validation,
-  canonical mismatch grouping, and schema-valid `diff --json`. Its 53 tests
-  (26 fixture + 27 shared-core) pass in Debug and ReleaseSafe; the full fixture
+  canonical mismatch grouping, and schema-valid `diff --json`. Its 57 tests
+  (28 fixture + 29 shared-core) pass in Debug and ReleaseSafe; the full fixture
   diff is 21/21. MCP `gate` validates recorded cases, requires source hashes,
   runs the supervised Debug/ReleaseSafe build-test matrix, and re-runs
   recorded-only replay. Root `zig build fixture-test` runs Python, fixture,
   core, live diff, seeded string/int/bool fuzz, record -> recorded diff,
   case-schema validation, stale detection, gate pass/stale/mismatch, gate build
   matrix/timeout, gate fuzz consume, gate evidence schema validation, MCP
-  `diff`, and MCP `bench` checks without slowing `zig build test`. The explicit
+  `diff`, and MCP `bench` (unverified and `verify:true`) checks without slowing
+  `zig build test`. The explicit
   hanging-build/process-tree E2E is opt-in with
   `zig build fixture-test -Dallow-hang-test=true` (or
   `ZA_ALLOW_HANG_TEST=1` when running the Node smoke directly); on Windows,
@@ -218,7 +219,8 @@ Register the stdio server with an agent:
   `fuzz_cases_rel`; gate does not generate fuzz itself. Static `format`,
   `memory`, `oop`, `safety`, `api-surface`, `cheat-runtime`, `cheat-literals`,
   and `cheat-tests` checks plus the `tamper` lock check are implemented;
-  coverage remains specified-only, and bench remains informational.
+  coverage remains specified-only, and the gate bench row remains an
+  informational skip.
 - `fuzz` uses a unit-configured generator (`fuzz_fn`, `fuzz_kind` =
   `string|int|bool`), derives per-round seeds, replays live, and returns
   canonical mismatch groups with `provenance=fuzz`. String mismatches get a
@@ -256,8 +258,12 @@ Register the stdio server with an agent:
   The envelope `next` array is always empty for every tool, so `analyze` does
   not yet chain to `bridge`/`profile`. No CLI subcommand for `analyze` is wired
   yet.
-- `bench` reports `verified: false`; it times replay but does not compare
-  outputs. Run `diff` first.
+- `bench` times replay and is unverified by default (`verified:false`). With
+  `verify:true` it runs a separate live pass comparing original and port outputs
+  using `diff` live semantics and canonical comparison, reporting
+  `total_cases`, `verified_cases`, `mismatched_cases`, `verified`, and a timing
+  verdict or `"mismatch"`; all-match sets `verified:true`. Run `diff` for
+  mismatch details.
 - No C adapters yet. The record/diff/gate path is recorded-only and covers
   replay + stale + structural case checks + optional kept-fuzz replay; deeper
   gate checks remain.
@@ -279,5 +285,5 @@ Register the stdio server with an agent:
 2. Add `api-version`/coverage, extend float literal support, and refine the
    cheat/scanner heuristics around the fixture.
 3. Add a signed/shipped `zig_api` index and API-card prompt injection.
-4. Add `bench --verify`, deeper gate checks, and a smarter fuzz shrinker.
+4. Add deeper gate checks and a smarter fuzz shrinker.
 5. Wire `next` chaining and `bridge`/`go`/`enable` once those tools exist.

@@ -16,7 +16,7 @@ zig build test
 The reusable supervision/comparison core is `../../../src/runner/` (aggregated by
 `mod.zig`). This fixture keeps only the CLI (`src/main.zig`), integration tests,
 and the test driver. `zig build test` runs the fixture tests plus the shared-core
-tests: 53 total (26 fixture + 27 shared) in Debug and ReleaseSafe.
+tests: 57 total (28 fixture + 29 shared-core) in Debug and ReleaseSafe.
 
 The test suite builds two real subprocesses for integration tests:
 

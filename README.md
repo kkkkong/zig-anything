@@ -32,7 +32,8 @@ build-test matrix (optional ReleaseFast, with per-command timeout,
 `gate_timeout_ms` checkpoint budget, and process-tree kill), replays
 recorded-only, and writes deterministic pass/failure `evidence/gate.json`
 (19 checks by default, validated against a schema); `bench` is explicitly
-unverified. Root
+unverified unless opt-in `verify:true` runs a separate live output comparison
+with `diff` canonical semantics. Root
 `zig build fixture-test` verifies Python, the fixture, the shared core, live
 diff, seeded fuzz, record -> recorded diff, gate, and the MCP tools. The rest of
 the behavior loop is still being wired. See
@@ -193,7 +194,7 @@ newline-delimited JSON-RPC 2.0, stdout reserved for protocol messages, logs on s
 | `lock` | no | yes | Write reviewed `cases.lock.json` and optional cheat baselines. **Implemented (`targets`: cases, cheat-literals, cheat-tests).** |
 | `diff` | yes | no | Replay recorded cases against the port; grouped mismatches. **Implemented (live + recorded slugify).** |
 | `fuzz` | yes | optional | Fresh differential inputs; shrink failures; optionally keep cases. **Implemented (unit generators, rounds, bounded shrink, keep/dedupe, temp retention).** |
-| `bench` | yes | no | Original vs port, per call and batched, with a verdict. **Implemented (unverified timing).** |
+| `bench` | yes | no | Original vs port, per call and batched, with a verdict. **Implemented (unverified timing; opt-in `verify:true` checks live outputs with diff semantics).** |
 | `gate` | yes | yes | Definition of done and evidence bundle. **Implemented (recorded + kept-fuzz + tamper lock + static format/memory/oop/safety/api-surface/cheat-runtime/cheat-literals/cheat-tests + Debug/ReleaseSafe build-test matrix; deterministic pass/fail `evidence/gate.json`, 19 checks).** |
 | `enable` / `disable` | no | yes | Reversible switch between original and port. |
 | `report` | yes | yes | `REPORT.md`, `card.svg`, `EVIDENCE.json`. |

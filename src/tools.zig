@@ -168,7 +168,7 @@ pub const all = [_]tool.Tool{
     .{
         .name = "bench",
         .title = "Measure spawn and replay cost",
-        .description = "Measure cold start, IPC roundtrip, and per-case replay latency for the original and the Zig port. Bench does not compare outputs; run diff first. The result is explicitly marked verified=false.",
+        .description = "Measure cold start, IPC roundtrip, and per-case replay latency for the original and the Zig port. Without verify it reports verified=false and does not compare outputs. With verify:true it runs a separate live pass comparing original and port outputs with diff's canonical comparison semantics and sets verified=true only when every case matches.",
         .read_only = false,
         .destructive = false,
         .idempotent = true,
@@ -183,7 +183,8 @@ pub const all = [_]tool.Tool{
         \\    "warmup": { "type": "integer", "minimum": 0, "maximum": 1000, "default": 1 },
         \\    "ping_samples": { "type": "integer", "minimum": 1, "maximum": 100000, "default": 200 },
         \\    "cold_runs": { "type": "integer", "minimum": 1, "maximum": 100, "default": 3 },
-        \\    "timeout_ms": { "type": "integer", "minimum": 1, "maximum": 600000, "default": 30000 }
+        \\    "timeout_ms": { "type": "integer", "minimum": 1, "maximum": 600000, "default": 30000 },
+        \\    "verify": { "type": "boolean", "default": false, "description": "Run a separate live output comparison and set verified=true only when every case matches." }
         \\  },
         \\  "additionalProperties": false
         \\}

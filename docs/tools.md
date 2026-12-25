@@ -943,19 +943,37 @@ Input:
     "min_ms": { "type": "integer", "minimum": 10, "default": 200, "description": "Minimum measured time per function per side." },
     "mode": { "type": "string", "enum": ["all", "per_call", "batch", "process"], "default": "all" },
     "workload": { "type": "array", "items": { "type": "string" }, "description": "Optional real command for process-mode measurement." },
-    "allow_network": { "type": "boolean", "default": false }
+    "allow_network": { "type": "boolean", "default": false },
+    "verify": { "type": "boolean", "default": false, "description": "Run a separate live pass comparing original and port outputs with diff semantics and set verified=true only when every case matches." }
   },
   "additionalProperties": false
 }
 ```
 
 Scaffold MVP: the callable subset is `root`, `unit`, `rounds`, `warmup`,
-`ping_samples`, `cold_runs`, and `timeout_ms`; `root` defaults to `.` and `unit`
-to `slugify`. `min_ms`, `mode`, `workload`, and `allow_network` are target
-fields, not implemented. The scaffold returns
-`{unit, original, port, verdict, verified: false, verification}` where each side
-contains cold-start, IPC, and per-case percentiles. Bench does not compare
-outputs; run `diff` first.
+`ping_samples`, `cold_runs`, `timeout_ms`, and `verify`; `root` defaults to `.`
+and `unit` to `slugify`. `min_ms`, `mode`, `workload`, and `allow_network` are
+target fields, not implemented. The scaffold returns
+`{unit, original, port, verdict, verified, verification, total_cases,
+verified_cases, mismatched_cases}` where each side contains cold-start, IPC, and
+per-case percentiles.
+
+Without `verify` (or `verify:false`), bench measures timing only: `verified` is
+`false`, `verification` is
+`"bench measures speed only; run diff to compare outputs"`,
+`total_cases` is the number of cases, and `verified_cases` and
+`mismatched_cases` are `0`. With `verify:true`, a separate live pass after
+timing compares the original and port outputs for every case using the same
+semantics as `diff` live mode (response id check, malformed-response handling,
+error outcomes included, and canonical comparison on outcome objects), without
+consulting recorded `expect`. `verified` is `true` only when `total_cases > 0`
+and `mismatched_cases == 0`; all-match reports
+`"outputs matched for {total} cases (live diff)"` and a mismatch reports
+`"outputs differed for {mismatched} of {total} cases; run diff for details"`
+with `verdict:"mismatch"`. Otherwise `verdict` is the timing verdict. A driver
+failure, timeout, or malformed response during verification returns the normal
+runner error envelope and never `verified:true`. Wrong `verify` type returns
+`ZA_E_USAGE`.
 
 Result `data`:
 

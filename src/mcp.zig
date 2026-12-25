@@ -14,8 +14,9 @@ const instructions =
     \\SCAFFOLD: doctor, zig_api, analyze, record, lock, diff, bench, fuzz,
     \\gate, report, map, and rules are callable in this build. analyze is a
     \\read-only static Python scanner (no ctypes bridge yet; unit bridge is
-    \\jsonl-subprocess). bridge is not implemented yet. Bench is unverified: it
-    \\does not compare outputs, so run diff first. Fuzz is minimal: seeded
+    \\jsonl-subprocess). bridge is not implemented yet. Bench is unverified
+    \\unless verify:true runs a separate live output comparison; run diff for
+    \\mismatch details. Fuzz is minimal: seeded
     \\generation/replay, no shrinking. Gate is recorded-only and fails on stale
     \\evidence. report reads existing evidence only; map is read-only unless
     \\write:true; rules reads/appends zig/RULES.md. Existing outputs are backed
