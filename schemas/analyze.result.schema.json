@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zig-anything.dev/schemas/analyze.result.schema.json",
+  "title": "analyze tool data",
+  "description": "Structured data returned by the analyze tool, inside the standard tool-result envelope.",
+  "type": "object",
+  "required": ["lang", "root", "units", "start_here"],
+  "additionalProperties": false,
+  "properties": {
+    "lang": { "type": "string" },
+    "root": { "type": "string" },
+    "units": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/unit" }
+    },
+    "start_here": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "question", "recommended"],
+        "additionalProperties": true,
+        "properties": {
+          "id": { "type": "string" },
+          "question": { "type": "string" },
+          "recommended": { "type": "string" },
+          "alternatives": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "object" }
+    }
+  },
+  "$defs": {
+    "unit": {
+      "type": "object",
+      "required": ["id", "path", "exports", "readiness", "priority", "bridge"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "minLength": 1 },
+        "lines": { "type": "integer", "minimum": 0 },
+        "exports": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/export" }
+        },
+        "tests": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "wave": { "type": "integer", "minimum": 0 },
+        "readiness": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "priority": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "bridge": { "type": "string" },
+        "risks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/risk" }
+        },
+        "kept": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/kept" }
+        }
+      }
+    },
+    "export": {
+      "type": "object",
+      "required": ["name", "bridgeable"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "kind": { "type": "string" },
+        "args": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "returns": { "type": "string" },
+        "bridgeable": { "type": "boolean" },
+        "reason": { "type": "string" }
+      }
+    },
+    "risk": {
+      "type": "object",
+      "required": ["id", "severity", "file", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "severity": { "enum": ["low", "medium", "high"] },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "note": { "type": "string" }
+      }
+    },
+    "kept": {
+      "type": "object",
+      "required": ["name", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "reason": { "type": "string" },
+        "trap": { "type": "string" },
+        "since": { "type": "string" }
+      }
+    }
+  }
+}

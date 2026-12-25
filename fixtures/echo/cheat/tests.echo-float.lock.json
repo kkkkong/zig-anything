@@ -1,0 +1,46 @@
+{
+  "v": 3,
+  "unit": "echo-float",
+  "test_blocks": 4,
+  "assertions": 9,
+  "tests": [
+    {
+      "file": "src/port_test.zig",
+      "name": "echo returns tagged float values",
+      "count": 1,
+      "assertions": 2,
+      "helper_calls": 0
+    },
+    {
+      "file": "src/port_test.zig",
+      "name": "echo returns tagged string and int values",
+      "count": 1,
+      "assertions": 2,
+      "helper_calls": 0
+    },
+    {
+      "file": "src/port_test.zig",
+      "name": "helper-driven echo keeps float values",
+      "count": 1,
+      "assertions": 0,
+      "helper_calls": 1
+    },
+    {
+      "file": "src/port_test.zig",
+      "name": "ping and errors are stable",
+      "count": 1,
+      "assertions": 3,
+      "helper_calls": 0
+    }
+  ],
+  "anonymous": [],
+  "helpers": [
+    {
+      "file": "src/port_test.zig",
+      "name": "expectEcho",
+      "count": 1,
+      "assertions": 2
+    }
+  ],
+  "test_names_hash": "sha256:2b3d5f87d9574aac681df7ee0db3766e69015af3e674bed59fd221fd33839a2f"
+}

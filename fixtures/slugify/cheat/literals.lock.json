@@ -1,0 +1,20 @@
+{
+  "v": 2,
+  "unit": "slugify",
+  "cases_hash": "sha256:670d2a20674d99cbc986d0a0154066f4b7f460652f934f4ae6498f39aa48fa5b",
+  "entries": [
+    {
+      "kind": "string",
+      "value_sha256": "sha256:08939521e98da12120148b973a23623b6d8576705a8adafce78a23547ed4db96",
+      "count": 1,
+      "reason": "missing-args error message"
+    },
+    {
+      "kind": "string",
+      "value_sha256": "sha256:cf9f507762f4a42c1986f98bf903534f9cc973e61d68a40e991a5e3de4eac39f",
+      "count": 1,
+      "reason": "missing-fn error message"
+    }
+  ],
+  "lock_hash": "sha256:5b37ed0c11bdd7d71595a911351067a50e15bb805e877b6ba76972177fccb068"
+}

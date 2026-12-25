@@ -1,0 +1,12 @@
+.{
+    .name = .slugify_fixture,
+    .version = "0.0.0",
+    .fingerprint = 0x222430d8b9420765, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}

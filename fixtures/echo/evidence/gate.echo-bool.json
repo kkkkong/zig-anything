@@ -1,0 +1,159 @@
+{
+  "v": 1,
+  "tool": "gate",
+  "unit": "echo-bool",
+  "passed": true,
+  "checks": [
+    {
+      "id": "case-schema",
+      "status": "pass",
+      "details": {
+        "cases": 5
+      }
+    },
+    {
+      "id": "source-hash",
+      "status": "pass",
+      "details": {
+        "present": 1,
+        "total": 1
+      }
+    },
+    {
+      "id": "tamper",
+      "status": "pass",
+      "details": {
+        "ids": 5
+      }
+    },
+    {
+      "id": "format",
+      "status": "pass",
+      "details": {
+        "files": 3
+      }
+    },
+    {
+      "id": "memory",
+      "status": "pass",
+      "details": {
+        "violations": 0,
+        "test_allocator_refs": 4
+      }
+    },
+    {
+      "id": "oop",
+      "status": "pass",
+      "details": {
+        "violations": 0
+      }
+    },
+    {
+      "id": "safety",
+      "status": "pass",
+      "details": {
+        "violations": 0
+      }
+    },
+    {
+      "id": "api-surface",
+      "status": "pass",
+      "details": {
+        "symbols": 2,
+        "hash": "sha256:196159f1ac4e7ee8c24f183c028eb19801d8e7fcfca985292c65e6a2963aa01e"
+      }
+    },
+    {
+      "id": "cheat-runtime",
+      "status": "pass",
+      "details": {
+        "files": 1,
+        "violations": 0
+      }
+    },
+    {
+      "id": "cheat-literals",
+      "status": "pass",
+      "details": {
+        "entries": 0,
+        "occurrences": 0
+      }
+    },
+    {
+      "id": "cheat-tests",
+      "status": "pass",
+      "details": {
+        "test_blocks": 4,
+        "assertions": 9,
+        "tests": 4,
+        "helpers": 1,
+        "helper_calls": 1
+      }
+    },
+    {
+      "id": "build-debug",
+      "status": "pass",
+      "details": {
+        "mode": "Debug"
+      }
+    },
+    {
+      "id": "tests-debug",
+      "status": "pass",
+      "details": {
+        "mode": "Debug"
+      }
+    },
+    {
+      "id": "build-safe",
+      "status": "pass",
+      "details": {
+        "mode": "ReleaseSafe"
+      }
+    },
+    {
+      "id": "tests-safe",
+      "status": "pass",
+      "details": {
+        "mode": "ReleaseSafe"
+      }
+    },
+    {
+      "id": "replay",
+      "status": "pass",
+      "details": {
+        "passed": 5,
+        "total": 5,
+        "failed": 0
+      }
+    },
+    {
+      "id": "fuzz",
+      "status": "skip",
+      "details": {
+        "reason": "no cases.fuzz.jsonl"
+      }
+    },
+    {
+      "id": "port",
+      "status": "pass",
+      "details": {
+        "hash": "sha256:1b885a2aede9d3b88381b8d445498b45f46be93e08240546ce49946c12e586fa",
+        "mode": "ReleaseSafe"
+      }
+    },
+    {
+      "id": "bench",
+      "status": "skip",
+      "details": {
+        "reason": "informational; bench is verified=false"
+      }
+    }
+  ],
+  "cases_hash": "sha256:20820326ffefecc008f037b6810301ad25790554d9ffea6b8b6868c6fb108a3c",
+  "fuzz_cases_hash": null,
+  "fuzz_passed": 0,
+  "fuzz_failed": 0,
+  "port_hash": "sha256:1b885a2aede9d3b88381b8d445498b45f46be93e08240546ce49946c12e586fa",
+  "stale": false
+}

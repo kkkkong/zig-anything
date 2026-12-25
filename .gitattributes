@@ -1,0 +1,7 @@
+# Recorded case bytes are hashed by cases.lock.json. Keep them LF in every
+# checkout so Windows and Linux compute the same cases_hash.
+fixtures/**/cases/*.jsonl text eol=lf
+fixtures/**/cases/*.json text eol=lf
+fixtures/**/cases/*.lock.json text eol=lf
+fixtures/**/cheat/*.json text eol=lf
+fixtures/**/evidence/*.json text eol=lf

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zig-anything.dev/schemas/gate.evidence.schema.json",
+  "title": "gate evidence",
+  "description": "Deterministic evidence written to evidence/gate.json by the gate tool. Volatile timestamps belong in CI artifact metadata, not this file.",
+  "type": "object",
+  "required": [
+    "v",
+    "tool",
+    "unit",
+    "passed",
+    "checks",
+    "cases_hash",
+    "fuzz_cases_hash",
+    "fuzz_passed",
+    "fuzz_failed",
+    "port_hash",
+    "stale"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "tool": { "const": "gate" },
+    "unit": { "type": "string", "minLength": 1 },
+    "passed": { "type": "boolean" },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "status", "details"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "status": { "enum": ["pass", "warn", "skip", "fail"] },
+          "details": { "type": "object" }
+        }
+      }
+    },
+    "cases_hash": {
+      "anyOf": [
+        { "type": "null" },
+        { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      ]
+    },
+    "fuzz_cases_hash": {
+      "anyOf": [
+        { "type": "null" },
+        { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      ]
+    },
+    "fuzz_passed": { "type": "integer", "minimum": 0 },
+    "fuzz_failed": { "type": "integer", "minimum": 0 },
+    "port_hash": {
+      "anyOf": [
+        { "type": "null" },
+        { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      ]
+    },
+    "stale": { "type": "boolean" },
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "hint": { "type": "string" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "passed": { "const": false } },
+        "required": ["passed"]
+      },
+      "then": { "required": ["error"] },
+      "else": { "not": { "required": ["error"] } }
+    }
+  ]
+}

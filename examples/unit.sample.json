@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "unit": "slugify",
+  "lang": "python",
+  "name": "za_slugify",
+  "source": [
+    {
+      "path": "src/slugify.py",
+      "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "source_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "bridge": {
+    "kind": "ctypes",
+    "abi": "c",
+    "abi_version": 1,
+    "wire": "ZAW1",
+    "library": "zig-out/lib/libza_slugify.so",
+    "header": "include/za_slugify.h",
+    "symbols": [
+      "za_abi_version",
+      "za_ctx_create",
+      "za_ctx_destroy",
+      "za_slugify",
+      "za_slugify_batch",
+      "za_buf_free"
+    ]
+  },
+  "exports": [
+    {
+      "name": "slugify",
+      "kind": "function",
+      "args": [
+        { "name": "text", "type": "string" }
+      ],
+      "returns": "string",
+      "abi": "za_slugify",
+      "batch": "za_slugify_batch",
+      "mode": "wire",
+      "bridgeable": true
+    }
+  ],
+  "kept": [],
+  "policy": {
+    "floats": "value",
+    "maps": "ordered",
+    "text": "exact",
+    "coverage": {
+      "lines": 0.8,
+      "branches": 0.7,
+      "functions": 1.0
+    },
+    "fuzz": {
+      "seconds": 10,
+      "cases": 1000
+    }
+  },
+  "targets": [
+    "x86_64-windows-gnu",
+    "x86_64-linux-musl",
+    "aarch64-linux-musl"
+  ],
+  "state": "enabled",
+  "proof_level": "L5",
+  "cases": {
+    "count": 300,
+    "quarantined": 0,
+    "hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "path": "cases/cases.jsonl"
+  },
+  "gate": {
+    "passed": true,
+    "evidence": "evidence/gate.json",
+    "checked_at": "2026-11-26T10:00:00Z"
+  },
+  "zig_version": "0.17.1",
+  "api_bundle_hash": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "created_by": "zig-anything 0.1.0",
+  "notes": "Example manifest. Hashes and timestamps are placeholders."
+}

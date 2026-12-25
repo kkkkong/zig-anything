@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zig-anything.dev/schemas/record.result.schema.json",
+  "title": "record tool data",
+  "description": "Structured data returned by the record tool, inside the standard tool-result envelope.",
+  "type": "object",
+  "required": [
+    "unit",
+    "seed",
+    "recorded",
+    "quarantined",
+    "coverage",
+    "cases",
+    "source_hash",
+    "cases_hash"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "unit": { "type": "string", "minLength": 1 },
+    "seed": { "type": "integer", "minimum": 0 },
+    "recorded": { "type": "integer", "minimum": 0 },
+    "quarantined": { "type": "integer", "minimum": 0 },
+    "noise": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "count"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "enum": ["value", "order", "count", "unstable", "crypto-random", "clock"] },
+          "count": { "type": "integer", "minimum": 0 },
+          "field": { "type": "string" },
+          "pattern": { "type": "string" },
+          "reviewed": { "type": "boolean" }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["lines", "branches", "functions"],
+      "additionalProperties": false,
+      "properties": {
+        "lines": { "type": "number", "minimum": 0, "maximum": 1 },
+        "branches": { "type": "number", "minimum": 0, "maximum": 1 },
+        "functions": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "cases": { "type": "string", "minLength": 1 },
+    "source_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "cases_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "object" }
+    }
+  }
+}

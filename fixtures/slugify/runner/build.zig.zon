@@ -1,0 +1,14 @@
+.{
+    .name = .slugify_runner,
+    .version = "0.1.0",
+    .fingerprint = 0x3a1a174f6230aed7,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "test",
+        "README.md",
+    },
+}

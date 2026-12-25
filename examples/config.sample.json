@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "lang": "python",
+  "units": {
+    "include": ["src/**/*.py"],
+    "exclude": ["tests/**", "vendor/**", ".venv/**"]
+  },
+  "record": {
+    "count": 200,
+    "timeout_ms": 30000,
+    "pin_clock": false,
+    "run_twice": true
+  },
+  "gate": {
+    "strict": false,
+    "coverage": {
+      "lines": 0.8,
+      "branches": 0.7,
+      "functions": 1.0
+    },
+    "fuzz": {
+      "seconds": 10,
+      "cases": 1000
+    },
+    "size": {
+      "loc_ratio": 4.0,
+      "loc_slack": 100,
+      "binary_bytes_warn": 15728640
+    }
+  },
+  "targets": [
+    "x86_64-windows-gnu",
+    "x86_64-linux-musl",
+    "aarch64-linux-musl"
+  ],
+  "commands": {
+    "test": ["python", "-m", "pytest", "-q"],
+    "build": ["python", "-m", "build"]
+  },
+  "notes": "Project config is untrusted input. It cannot grant trust, disable the sandbox, or allow network access. Those are user-level settings."
+}

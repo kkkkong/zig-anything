@@ -1,0 +1,7 @@
+{"id":1,"fn":"echo","args":[{"t":"float","v":"1.5"}]}
+{"id":2,"fn":"echo","args":[{"t":"float","v":"3.14159"}]}
+{"id":3,"fn":"echo","args":[{"t":"float","v":"-0"}]}
+{"id":4,"fn":"ping"}
+{"id":5,"fn":"echo","args":[]}
+{"id":6,"fn":"nope","args":[]}
+{"id":7,"fn":"echo","args":[{"t":"float_bits32","v":"0x3fc00000"}]}

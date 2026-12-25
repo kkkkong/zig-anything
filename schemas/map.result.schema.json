@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zig-anything.dev/schemas/map.result.schema.json",
+  "title": "map tool data",
+  "description": "Whole-port status derived from existing gate evidence and recorded cases, inside the standard tool-result envelope.",
+  "type": "object",
+  "required": ["units", "app", "changed_upstream", "next"],
+  "additionalProperties": false,
+  "properties": {
+    "units": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "source", "port", "status", "proof_level", "stale", "fallback", "kept"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "source": { "type": "string", "minLength": 1 },
+          "port": { "type": ["string", "null"], "minLength": 1 },
+          "status": { "enum": ["enabled", "planned"] },
+          "proof_level": { "enum": ["L0", "L1", "L2", "L3", "L4", "L5"] },
+          "cases": {
+            "type": "object",
+            "required": ["passed", "total"],
+            "additionalProperties": false,
+            "properties": {
+              "passed": { "type": "integer", "minimum": 0 },
+              "total": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "gate": { "type": "string", "minLength": 1 },
+          "stale": { "type": "boolean" },
+          "fallback": { "type": "boolean" },
+          "kept": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "app": {
+      "type": "object",
+      "required": ["shape", "fallback_rate", "pure_zig"],
+      "additionalProperties": false,
+      "properties": {
+        "shape": { "type": "string", "minLength": 1 },
+        "fallback_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "pure_zig": { "type": "boolean" }
+      }
+    },
+    "changed_upstream": { "type": "array", "items": { "type": "string" } },
+    "next": { "type": "array", "items": { "type": "string" } }
+  }
+}

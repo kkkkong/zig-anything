@@ -1,0 +1,21 @@
+{"id":1,"fn":"slugify","args":[{"t":"string","v":""}]}
+{"id":2,"fn":"slugify","args":[{"t":"string","v":"Hello, World!"}]}
+{"id":3,"fn":"slugify","args":[{"t":"string","v":"  Hello   World  "}]}
+{"id":4,"fn":"slugify","args":[{"t":"string","v":"---"}]}
+{"id":5,"fn":"slugify","args":[{"t":"string","v":"Café déjà vu"}]}
+{"id":6,"fn":"slugify","args":[{"t":"string","v":"İstanbul"}]}
+{"id":7,"fn":"slugify","args":[{"t":"string","v":"emoji 😀 test"}]}
+{"id":8,"fn":"slugify","args":[{"t":"string","v":"中文"}]}
+{"id":9,"fn":"slugify","args":[{"t":"string","v":"a--b"}]}
+{"id":10,"fn":"slugify","args":[{"t":"string","v":"ABC123"}]}
+{"id":11,"fn":"slugify","args":[{"t":"string","v":"foo_bar"}]}
+{"id":12,"fn":"slugify","args":[{"t":"string","v":"already-slug"}]}
+{"id":13,"fn":"slugify","args":[{"t":"string","v":"a\nb\tc"}]}
+{"id":14,"fn":"slugify","args":[{"t":"string","v":"ß"}]}
+{"id":15,"fn":"slugify","args":[{"t":"string","v":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}
+{"id":16,"fn":"slugify","args":[{"t":"int","v":"42"}]}
+{"id":17,"fn":"slugify","args":[{"t":"string","v":"aé😀b"}]}
+{"id":18,"fn":"nope","args":[{"t":"string","v":"x"}]}
+{"id":19,"args":[{"t":"string","v":"x"}]}
+{"id":20,"fn":"slugify","args":[]}
+{"id":21,"fn":"ping"}

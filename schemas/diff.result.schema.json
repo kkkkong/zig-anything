@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zig-anything.dev/schemas/diff.result.schema.json",
+  "title": "diff tool data",
+  "description": "Structured data returned by the diff tool, inside the standard tool-result envelope. Expected/actual values use the tagged-value shape from case.schema.json.",
+  "type": "object",
+  "required": ["unit", "total", "passed", "failed", "mismatches", "coverage", "port_hash", "stale"],
+  "additionalProperties": false,
+  "properties": {
+    "unit": { "type": "string", "minLength": 1 },
+    "total": { "type": "integer", "minimum": 0 },
+    "passed": { "type": "integer", "minimum": 0 },
+    "failed": { "type": "integer", "minimum": 0 },
+    "skipped": { "type": "integer", "minimum": 0, "default": 0 },
+    "mismatches": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/mismatch" }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["lines", "branches"],
+      "additionalProperties": false,
+      "properties": {
+        "lines": { "type": "number", "minimum": 0, "maximum": 1 },
+        "branches": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "port_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "stale": { "type": "boolean" },
+    "redacted": { "type": "boolean", "default": false }
+  },
+  "$defs": {
+    "mismatch": {
+      "type": "object",
+      "required": ["signature", "kind", "path", "count", "first_case"],
+      "additionalProperties": false,
+      "properties": {
+        "signature": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["value", "type", "length", "error", "effect", "exit", "missing", "extra"] },
+        "path": { "type": "string" },
+        "expected": { "type": "object" },
+        "actual": { "type": "object" },
+        "count": { "type": "integer", "minimum": 1 },
+        "first_case": { "type": "string", "minLength": 1 },
+        "context": { "type": "string" },
+        "repro": { "type": "string" }
+      }
+    }
+  }
+}

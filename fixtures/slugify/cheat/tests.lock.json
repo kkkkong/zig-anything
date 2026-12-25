@@ -1,0 +1,39 @@
+{
+  "v": 3,
+  "unit": "slugify",
+  "test_blocks": 3,
+  "assertions": 4,
+  "tests": [
+    {
+      "file": "src/slugify.zig",
+      "name": "helper keeps slugify behavior for one more input",
+      "count": 1,
+      "assertions": 0,
+      "helper_calls": 2
+    },
+    {
+      "file": "src/slugify.zig",
+      "name": "slugify long input",
+      "count": 1,
+      "assertions": 2,
+      "helper_calls": 0
+    },
+    {
+      "file": "src/slugify.zig",
+      "name": "slugify uses the caller allocator and frees cleanly",
+      "count": 1,
+      "assertions": 1,
+      "helper_calls": 0
+    }
+  ],
+  "anonymous": [],
+  "helpers": [
+    {
+      "file": "src/slugify.zig",
+      "name": "expectSlug",
+      "count": 1,
+      "assertions": 1
+    }
+  ],
+  "test_names_hash": "sha256:871a20bdb483bde9b1e97e2445879b348beb31442205bc8cee63c3c4bd1d2574"
+}

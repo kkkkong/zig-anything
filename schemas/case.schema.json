@@ -1,0 +1,447 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zig-anything.dev/schemas/case.schema.json",
+  "title": "zig-anything behavioral case",
+  "description": "One recorded input/behavior pair. Cases are stored as JSONL, one object per line.",
+  "type": "object",
+  "required": ["v", "id", "unit", "fn", "args", "expect", "meta"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Hash of the canonical input identity (unit, fn, args, this, setup)."
+    },
+    "unit": { "type": "string", "minLength": 1 },
+    "fn": { "type": "string", "minLength": 1 },
+    "args": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/value" }
+    },
+    "this": { "$ref": "#/$defs/value" },
+    "setup": { "$ref": "#/$defs/setup" },
+    "expect": { "$ref": "#/$defs/outcome" },
+    "effects": { "$ref": "#/$defs/effects" },
+    "meta": { "$ref": "#/$defs/meta" },
+    "compare": { "$ref": "#/$defs/compare" }
+  },
+  "$defs": {
+    "value": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["t"],
+          "properties": { "t": { "const": "null" } },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t"],
+          "properties": { "t": { "const": "undefined" } },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "bool" },
+            "v": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "int" },
+            "v": { "type": "string", "pattern": "^-?(0|[1-9][0-9]*)$" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "uint" },
+            "v": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "float" },
+            "v": {
+              "type": "string",
+              "pattern": "^(nan|inf|-inf|-0|-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?)$"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "float_bits" },
+            "v": { "type": "string", "pattern": "^0x[0-9a-fA-F]{16}$" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "float_bits32" },
+            "v": { "type": "string", "pattern": "^0x[0-9a-fA-F]{8}$" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "string" },
+            "v": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "utf16" },
+            "v": {
+              "type": "array",
+              "items": { "type": "integer", "minimum": 0, "maximum": 65535 }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "b64"],
+          "properties": {
+            "t": { "const": "bytes" },
+            "b64": { "type": "string", "contentEncoding": "base64" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "sha256", "len"],
+          "properties": {
+            "t": { "const": "blob" },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "len": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "array" },
+            "v": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/value" }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "map" },
+            "order": { "enum": ["insertion", "sorted", "unordered"], "default": "insertion" },
+            "v": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["k", "v"],
+                "properties": {
+                  "k": { "$ref": "#/$defs/value" },
+                  "v": { "$ref": "#/$defs/value" }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "set" },
+            "order": { "enum": ["insertion", "sorted", "unordered"], "default": "insertion" },
+            "v": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/value" }
+            }
+          },
+          "additionalProperties": false
+        },
+        { "$ref": "#/$defs/errorValue" },
+        {
+          "type": "object",
+          "required": ["t", "id", "type"],
+          "properties": {
+            "t": { "const": "handle" },
+            "id": { "type": "string" },
+            "type": { "type": "string" },
+            "generation": { "type": "integer", "minimum": 0, "default": 0 }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "v"],
+          "properties": {
+            "t": { "const": "decimal" },
+            "v": { "type": "string", "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "sign", "hex"],
+          "properties": {
+            "t": { "const": "bigint" },
+            "sign": { "enum": [-1, 1] },
+            "hex": { "type": "string", "pattern": "^(0|[1-9a-fA-F][0-9a-fA-F]*)$" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "ms", "tz"],
+          "properties": {
+            "t": { "const": "date" },
+            "ms": { "type": "string", "pattern": "^-?(0|[1-9][0-9]*)$" },
+            "tz": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["t", "type", "b64"],
+          "properties": {
+            "t": { "const": "opaque" },
+            "type": { "type": "string" },
+            "b64": { "type": "string", "contentEncoding": "base64" }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "errorValue": {
+      "type": "object",
+      "required": ["t", "name", "message", "code", "fields"],
+      "properties": {
+        "t": { "const": "error" },
+        "name": { "type": "string" },
+        "message": { "type": "string" },
+        "code": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/value" }
+          ]
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/value" }
+        },
+        "cause": { "$ref": "#/$defs/errorValue" },
+        "stack_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      },
+      "additionalProperties": false
+    },
+    "outcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["ok"],
+          "properties": { "ok": { "$ref": "#/$defs/value" } },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["err"],
+          "properties": { "err": { "$ref": "#/$defs/errorValue" } },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "setup": {
+      "type": "object",
+      "properties": {
+        "argv": { "type": "array", "items": { "type": "string" } },
+        "stdin": { "$ref": "#/$defs/value" },
+        "env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "cwd": { "type": "string" },
+        "files": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/value" }
+        },
+        "reset": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "effects": {
+      "type": "object",
+      "properties": {
+        "stdout": { "$ref": "#/$defs/value" },
+        "stderr": { "$ref": "#/$defs/value" },
+        "exit": { "type": "integer" },
+        "http": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["method", "url"],
+            "properties": {
+              "method": { "type": "string" },
+              "url": { "type": "string" },
+              "headers": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    { "type": "string" },
+                    { "type": "string" }
+                  ],
+                  "items": false
+                }
+              },
+              "body": { "$ref": "#/$defs/value" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "smtp": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["envelope", "headers", "parts"],
+            "properties": {
+              "envelope": {
+                "type": "object",
+                "required": ["from", "to"],
+                "properties": {
+                  "from": { "type": "string" },
+                  "to": { "type": "array", "items": { "type": "string" } }
+                },
+                "additionalProperties": false
+              },
+              "headers": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    { "type": "string" },
+                    { "type": "string" }
+                  ],
+                  "items": false
+                }
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["mime", "body"],
+                  "properties": {
+                    "mime": { "type": "string" },
+                    "body": { "$ref": "#/$defs/value" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "files": {
+          "type": "object",
+          "properties": {
+            "created": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "sha256", "len"],
+                "properties": {
+                  "path": { "type": "string" },
+                  "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                  "len": { "type": "integer", "minimum": 0 }
+                },
+                "additionalProperties": false
+              }
+            },
+            "modified": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "before", "after"],
+                "properties": {
+                  "path": { "type": "string" },
+                  "before": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                  "after": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                },
+                "additionalProperties": false
+              }
+            },
+            "deleted": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "additionalProperties": false
+        },
+        "db": {
+          "type": "object",
+          "properties": {
+            "dump": { "$ref": "#/$defs/value" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "meta": {
+      "type": "object",
+      "required": ["lang", "runtime", "source_hash", "provenance"],
+      "properties": {
+        "lang": {
+          "enum": ["python", "c", "cpp", "typescript", "javascript", "go", "ruby", "java", "kotlin", "csharp", "php", "powershell", "rust", "swift", "wasm"]
+        },
+        "runtime": { "type": "string" },
+        "source_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "provenance": {
+          "enum": ["generated", "input", "test", "workload", "trap", "fuzz", "manual"]
+        },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "seed": { "type": "integer", "minimum": 0 },
+        "duration_ns": { "type": "integer", "minimum": 0 },
+        "notes": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "compare": {
+      "type": "object",
+      "properties": {
+        "floats": { "enum": ["value", "bits", "tolerance"], "default": "value" },
+        "tolerance": { "type": "number", "minimum": 0 },
+        "maps": { "enum": ["ordered", "unordered"], "default": "ordered" },
+        "sets": { "enum": ["ordered", "unordered"], "default": "ordered" },
+        "arrays": { "enum": ["ordered", "multiset"], "default": "ordered" },
+        "text": { "enum": ["exact", "normalized"], "default": "exact" },
+        "errors": { "enum": ["full", "type_message", "message"], "default": "full" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zig-anything.dev/schemas/rules.result.schema.json",
+  "title": "rules tool data",
+  "description": "Project rules read from or appended to zig/RULES.md, inside the standard tool-result envelope.",
+  "type": "object",
+  "required": ["rules", "path", "added", "skipped_duplicates"],
+  "additionalProperties": false,
+  "properties": {
+    "rules": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "path": { "const": "zig/RULES.md" },
+    "added": { "type": "integer", "minimum": 0 },
+    "skipped_duplicates": { "type": "integer", "minimum": 0 }
+  }
+}

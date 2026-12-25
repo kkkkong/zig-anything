@@ -1,0 +1,5 @@
+{"id":1,"fn":"echo","args":[{"t":"string","v":"hello"}]}
+{"id":2,"fn":"echo","args":[{"t":"int","v":"42"}]}
+{"id":3,"fn":"ping"}
+{"id":4,"fn":"echo","args":[]}
+{"id":5,"fn":"nope","args":[]}
