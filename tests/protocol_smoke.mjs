@@ -38,6 +38,7 @@ child.stderr.on("data", (chunk) => {
 });
 
 const pending = new Map();
+let rawCapture = null;
 let nextId = 1;
 const timeoutMs = process.env.ZA_FIXTURE_SMOKE === "1" ? 120_000 : 30_000;
 
@@ -49,6 +50,14 @@ rl.on("line", (line) => {
   } catch (error) {
     console.error("non-JSON line from server:", line);
     process.exitCode = 1;
+    return;
+  }
+  if (rawCapture) {
+    rawCapture.messages.push(message);
+    if (rawCapture.messages.length >= rawCapture.count && !rawCapture.reached) {
+      rawCapture.reached = true;
+      rawCapture.settleTimer = setTimeout(rawCapture.finish, 120);
+    }
     return;
   }
   if (message.id === undefined || message.id === null) return;
@@ -95,6 +104,171 @@ function notify(method, params) {
   const message = { jsonrpc: "2.0", method };
   if (params !== undefined) message.params = params;
   child.stdin.write(JSON.stringify(message) + "\n");
+}
+
+function captureRawMessages(payload, count, label, customTimeoutMs) {
+  return new Promise((resolve, reject) => {
+    if (rawCapture) {
+      reject(new Error(`raw capture already active while starting ${label}`));
+      return;
+    }
+    const state = {
+      messages: [],
+      count,
+      reached: false,
+      settleTimer: null,
+      done: false,
+      finish: null,
+    };
+    const timer = setTimeout(() => {
+      if (state.done) return;
+      state.done = true;
+      rawCapture = null;
+      reject(
+        new Error(
+          `timeout waiting for ${label}: received ${state.messages.length}/${count} messages\n${stderr}`,
+        ),
+      );
+    }, customTimeoutMs ?? timeoutMs);
+    state.finish = () => {
+      if (state.done) return;
+      state.done = true;
+      clearTimeout(timer);
+      rawCapture = null;
+      resolve(state.messages);
+    };
+    rawCapture = state;
+    child.stdin.write(Buffer.isBuffer(payload) ? payload : Buffer.from(payload));
+  });
+}
+
+function nestedArrayPingLine(totalDepth, id) {
+  const arrayDepth = totalDepth - 2;
+  assert(arrayDepth >= 0, `nested ping depth too small: ${totalDepth}`);
+  return Buffer.from(
+    `{"jsonrpc":"2.0","id":${JSON.stringify(id)},"method":"ping","params":{"x":${"[".repeat(arrayDepth)}0${"]".repeat(arrayDepth)}}}\n`,
+    "utf8",
+  );
+}
+
+function paddedPingLine(totalLen, id) {
+  const prefix = `{"jsonrpc":"2.0","id":${id},"method":"ping","params":{"pad":"`;
+  const suffix = '"}}';
+  const padLen = totalLen - Buffer.byteLength(prefix, "utf8") - Buffer.byteLength(suffix, "utf8");
+  assert(padLen >= 0, `padded ping line too short: ${totalLen}`);
+  return Buffer.concat([Buffer.from(prefix, "utf8"), Buffer.alloc(padLen, 0x41), Buffer.from(suffix, "utf8")]);
+}
+
+function assertContractError(message, code, expectedMessage, label) {
+  assert(message?.jsonrpc === "2.0", `${label}: jsonrpc must be 2.0`);
+  assert(message?.id === null, `${label}: id should be null, got ${JSON.stringify(message?.id)}`);
+  assert(message?.error?.code === code, `${label}: expected code ${code}, got ${message?.error?.code}`);
+  assert(
+    message?.error?.message === expectedMessage,
+    `${label}: expected message ${expectedMessage}, got ${message?.error?.message}`,
+  );
+  assert(!("data" in (message?.error ?? {})), `${label}: error must not include data`);
+}
+
+function runLoneCrEofSmoke() {
+  return new Promise((resolve, reject) => {
+    const smokeChild = spawn(binary, ["mcp"], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: process.env,
+    });
+    let smokeStderr = "";
+    smokeChild.stderr.setEncoding("utf8");
+    smokeChild.stderr.on("data", (chunk) => {
+      smokeStderr += chunk;
+    });
+    const smokeRl = readline.createInterface({ input: smokeChild.stdout });
+    const lines = [];
+    let stage = 0;
+    let finished = false;
+    const finish = (error) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      try {
+        smokeRl.close();
+      } catch {}
+      if (error) {
+        try {
+          smokeChild.kill();
+        } catch {}
+        reject(error);
+      } else {
+        resolve();
+      }
+    };
+    const timer = setTimeout(() => {
+      finish(new Error(`lone CR EOF smoke timeout\n${smokeStderr}`));
+    }, 60_000);
+    smokeRl.on("line", (line) => {
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch (error) {
+        finish(new Error(`lone CR EOF smoke non-JSON line: ${line}`));
+        return;
+      }
+      lines.push(message);
+      if (stage === 0) {
+        if (message?.result?.protocolVersion !== "2025-06-18") {
+          finish(new Error(`lone CR EOF smoke initialize mismatch: ${JSON.stringify(message)}`));
+          return;
+        }
+        stage = 1;
+        const contentLen = 4_194_304;
+        const prefix = '{"jsonrpc":"2.0","id":9002,"method":"ping","params":{"pad":"';
+        const suffix = '"}}';
+        const padLen =
+          contentLen - Buffer.byteLength(prefix, "utf8") - Buffer.byteLength(suffix, "utf8");
+        const content = Buffer.concat([
+          Buffer.from(prefix, "utf8"),
+          Buffer.alloc(padLen, 0x41),
+          Buffer.from(suffix, "utf8"),
+        ]);
+        assert(
+          content.length === contentLen,
+          `lone CR EOF payload content length should be ${contentLen}, got ${content.length}`,
+        );
+        // 4 MiB valid JSON content plus one lone CR at EOF: total 4 MiB + 1
+        // bytes, so it must be rejected as Request too large (CR is content).
+        smokeChild.stdin.end(Buffer.concat([content, Buffer.from("\r", "utf8")]));
+      }
+    });
+    smokeChild.on("error", (error) => {
+      finish(new Error(`lone CR EOF smoke spawn error: ${error.message}`));
+    });
+    smokeChild.on("exit", (code, signal) => {
+      if (finished) return;
+      if (code !== 0) {
+        finish(
+          new Error(`lone CR EOF smoke exit code=${code} signal=${signal}\n${smokeStderr}`),
+        );
+        return;
+      }
+      if (lines.length !== 2) {
+        finish(
+          new Error(
+            `lone CR EOF smoke expected 2 stdout lines, got ${lines.length}: ${JSON.stringify(lines)}`,
+          ),
+        );
+        return;
+      }
+      try {
+        assertContractError(lines[1], -32600, "Request too large", "lone CR EOF max+1");
+      } catch (error) {
+        finish(error);
+        return;
+      }
+      finish(null);
+    });
+    smokeChild.stdin.write(
+      '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"protocol-smoke","version":"0"}}}\n',
+    );
+  });
 }
 
 function assert(condition, message) {
@@ -177,6 +351,47 @@ function fixtureLineAt(root, relPath, line, context) {
 
 let smokeFailure = null;
 try {
+  // Pre-init notifications/initialized must be silent and must NOT unlock
+  // the session: tools/list still fails with -32002 and ping remains allowed.
+  {
+    const preInitPayload = Buffer.from(
+      '{"jsonrpc":"2.0","method":"notifications/initialized"}\n' +
+        '{"jsonrpc":"2.0","id":"preinit-tools","method":"tools/list"}\n' +
+        '{"jsonrpc":"2.0","id":"preinit-ping","method":"ping"}\n',
+      "utf8",
+    );
+    const preInitMessages = await captureRawMessages(
+      preInitPayload,
+      2,
+      "pre-init notification/tools-list/ping",
+    );
+    assert(
+      preInitMessages.length === 2,
+      `pre-init sequence should produce exactly 2 responses (notification silent), got ${preInitMessages.length}`,
+    );
+    const preInitTools = preInitMessages[0];
+    assert(
+      preInitTools?.id === "preinit-tools",
+      `pre-init tools/list id mismatch: ${JSON.stringify(preInitTools)}`,
+    );
+    assert(
+      preInitTools?.error?.code === -32002 &&
+        preInitTools?.error?.message === "Server not initialized",
+      `pre-init tools/list should fail with -32002 Server not initialized: ${JSON.stringify(preInitTools)}`,
+    );
+    assert(
+      !("data" in (preInitTools?.error ?? {})),
+      "pre-init tools/list error must not include data",
+    );
+    const preInitPing = preInitMessages[1];
+    assert(
+      preInitPing?.id === "preinit-ping" &&
+        preInitPing?.result &&
+        Object.keys(preInitPing.result).length === 0,
+      `pre-init ping should still be allowed: ${JSON.stringify(preInitPing)}`,
+    );
+  }
+
   const init = await request("initialize", {
     protocolVersion: "2025-06-18",
     capabilities: {},
@@ -4572,9 +4787,107 @@ pub fn build(b: *std.Build) void {
   const unknown = await request("nope");
   assert(unknown.error?.code === -32601, "unknown method did not return -32601");
 
+  // Binary/raw transport regressions: these must survive malformed framing
+  // without killing or desynchronizing the already-initialized server.
+  {
+    const oversizedLine = Buffer.concat([
+      paddedPingLine(4_194_305, 424242),
+      Buffer.from("\n", "utf8"),
+    ]);
+    const oversizedMessages = await captureRawMessages(oversizedLine, 1, "oversized line");
+    assert(
+      oversizedMessages.length === 1,
+      `oversized line should produce exactly one response, got ${oversizedMessages.length}`,
+    );
+    assertContractError(
+      oversizedMessages[0],
+      -32600,
+      "Request too large",
+      "oversized line",
+    );
+    const pingAfterOversize = await request("ping");
+    assert(pingAfterOversize.result && Object.keys(pingAfterOversize.result).length === 0, "ping after oversized line should return {}");
+  }
+
+  {
+    const deepMessages = await captureRawMessages(
+      nestedArrayPingLine(10_000, 424243),
+      1,
+      "deep nesting",
+    );
+    assert(
+      deepMessages.length === 1,
+      `deep nesting should produce exactly one response, got ${deepMessages.length}`,
+    );
+    assertContractError(deepMessages[0], -32700, "Parse error", "deep nesting");
+    const pingAfterDeep = await request("ping");
+    assert(pingAfterDeep.result && Object.keys(pingAfterDeep.result).length === 0, "ping after deep nesting should return {}");
+  }
+
+  {
+    const invalidUtf8Line = Buffer.concat([
+      Buffer.from('{"jsonrpc":"2.0","id":424244,"method":"ping","params":"', "utf8"),
+      Buffer.from([0xff]),
+      Buffer.from('"}', "utf8"),
+      Buffer.from("\n", "utf8"),
+    ]);
+    const utf8Messages = await captureRawMessages(invalidUtf8Line, 1, "invalid UTF-8");
+    assert(
+      utf8Messages.length === 1,
+      `invalid UTF-8 should produce exactly one response, got ${utf8Messages.length}`,
+    );
+    assertContractError(utf8Messages[0], -32700, "Parse error", "invalid UTF-8");
+    const pingAfterUtf8 = await request("ping");
+    assert(pingAfterUtf8.result && Object.keys(pingAfterUtf8.result).length === 0, "ping after invalid UTF-8 should return {}");
+  }
+
+  {
+    const depth128Id = "depth-128-valid";
+    const depth128Messages = await captureRawMessages(
+      nestedArrayPingLine(128, depth128Id),
+      1,
+      "depth 128 valid request",
+    );
+    assert(
+      depth128Messages.length === 1,
+      `depth 128 should produce exactly one response, got ${depth128Messages.length}`,
+    );
+    const depth128 = depth128Messages[0];
+    assert(depth128?.id === depth128Id, `depth 128 response id mismatch: ${JSON.stringify(depth128)}`);
+    assert(
+      depth128?.result && Object.keys(depth128.result).length === 0,
+      `depth 128 ping should return {}: ${JSON.stringify(depth128)}`,
+    );
+  }
+
+  {
+    const notificationPayload = Buffer.from(
+      '{"jsonrpc":"2.0","method":"notifications/cancelled"}\n' +
+        '{"jsonrpc":"2.0","id":"notif-ping","method":"ping"}\n',
+      "utf8",
+    );
+    const notificationMessages = await captureRawMessages(
+      notificationPayload,
+      1,
+      "notification silence",
+    );
+    assert(
+      notificationMessages.length === 1,
+      `notification must remain silent, got ${notificationMessages.length} messages`,
+    );
+    assert(
+      notificationMessages[0]?.id === "notif-ping" &&
+        notificationMessages[0]?.result &&
+        Object.keys(notificationMessages[0].result).length === 0,
+      `ping after notification mismatch: ${JSON.stringify(notificationMessages[0])}`,
+    );
+  }
+
   child.stdin.end();
   const exitCode = await new Promise((resolve) => child.once("exit", resolve));
   assert(exitCode === 0, `server exited with ${exitCode}\n${stderr}`);
+
+  await runLoneCrEofSmoke();
 } catch (error) {
   smokeFailure = error;
   // Stop the MCP server before cleaning temp files: on Windows a live child

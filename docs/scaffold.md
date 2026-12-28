@@ -18,7 +18,21 @@ Python → Zig behavioral fixture with a supervised standalone runner.
   - a `zig_api` call for `std.heap.ArenaAllocator` (or a clean
     `ZA_E_NOT_FOUND` when Zig is absent);
   - an unknown method returning JSON-RPC `-32601`;
+  - malformed input, invalid UTF-8, deep nesting, and oversized lines returning
+    the bounded transport error without terminating or desynchronizing the
+    stream;
   - graceful exit.
+- `zig build protocol-fuzz` runs deterministic MCP transport fuzz probes from
+  `tests/protocol_fuzz.py` (Python 3 stdlib only): malformed/truncated JSON,
+  invalid UTF-8, NUL bytes, embedded newlines/CRLF, huge values, duplicate
+  keys, trailing garbage, wrong top-level types, request validation, id edge
+  cases, notifications, deep nesting, and oversized lines with follow-up ping
+  checks. It requires Python.
+- The committed Wave 12 mutation suite (`tests/mutation_suite.py` and
+  `tests/mutations/manifest.json`) injects 30 port bugs: 22 behavioral and 8
+  cheat mutants. Its committed `tests/mutations/last_run.json` records a clean
+  run with 30/30 killed (behavioral 22/22, cheat 8/8) and 3/3 baseline gate
+  PASS; see `tests/mutations/README.md`.
 - CLI:
   - `zig-anything mcp`
   - `zig-anything doctor [--root PATH] [--deep]`
@@ -89,6 +103,7 @@ Python → Zig behavioral fixture with a supervised standalone runner.
 zig build -Doptimize=ReleaseSafe
 zig build test
 zig build protocol-test
+zig build protocol-fuzz
 zig build fixture-test
 
 .\zig-out\bin\zig-anything.exe version
@@ -129,9 +144,16 @@ Register the stdio server with an agent:
   because the index itself is returned by value. This is the scratch-vs-result
   rule from `docs/agent-guardrails.md` applied to the server itself.
 - **JSON-RPC.** Newline-delimited, stdout-only protocol, errors on stderr.
-  Requests before `initialize` are rejected except `ping`. Notifications get no
-  response. Tool failures are MCP `isError: true` results with a
-  `structuredContent` error envelope, not JSON-RPC protocol errors.
+  Input lines are capped at 4 MiB excluding the terminator. An oversized line is
+  discarded through the newline, answered once with JSON-RPC `-32600`
+  `"Request too large"` (`id:null`, no `data`), and never terminates or
+  desynchronizes the server. JSON container nesting is capped at 128 levels and
+  checked with an iterative `std.json.Scanner` before value parsing; deeper
+  JSON returns `-32700` `"Parse error"`. Malformed/truncated JSON, invalid
+  UTF-8, NUL bytes, and trailing garbage return `-32700` with `id:null` and the
+  server continues. Requests before `initialize` are rejected except `ping`.
+  Notifications get no response. Tool failures are MCP `isError: true` results
+  with a `structuredContent` error envelope, not JSON-RPC protocol errors.
 - **`zig env` is ZON in 0.17.1.** The server parses only `.zig_exe`, `.std_dir`,
   `.lib_dir`, unescapes ZON string escapes, and does not depend on a ZON parser.
 - **`zig_api` index.** It walks `std_dir`, reads `.zig` files, indexes top-level

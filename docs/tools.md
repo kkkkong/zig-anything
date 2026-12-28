@@ -142,6 +142,40 @@ approval and review the lock diff before regenerating it.
   grace period; no partial evidence is committed.
 - Tools report `job_id` in `data` and in logs.
 
+### 1.7 Transport limits and protocol errors
+
+MCP stdio is newline-delimited JSON-RPC 2.0. The server enforces:
+
+- **Input line length:** at most 4,194,304 bytes (4 MiB), excluding the line
+  terminator (`\n` or `\r\n`). Only `\n` or `\r\n` terminates a line; a lone
+  `\r` at EOF is content and counts toward the limit, so 4,194,304 content
+  bytes followed by LF/CRLF is accepted while 4,194,305 bytes ending in a lone
+  `\r` at EOF is rejected. A longer line is discarded through its newline and
+  receives one error object:
+  `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Request too large"}}`
+  with no `data` field. The server then continues reading with initialization
+  state intact. An oversized final line at EOF without a newline receives the
+  same error once, then the server exits 0 on EOF.
+- **JSON nesting depth:** at most 128 container levels (arrays/objects). Deeper
+  JSON is rejected before value parsing with
+  `{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}`;
+  a valid request within the limit parses normally.
+- **Malformed input:** malformed or truncated JSON, invalid UTF-8, NUL bytes,
+  trailing garbage, and parse failures return `-32700` `"Parse error"` with
+  `"id":null` and no `data` field. The server remains alive and never
+  desynchronizes the NDJSON stream.
+- **Request validation:** a wrong top-level type, missing or wrong `jsonrpc`
+  (`"2.0"` required), or missing `method` returns `-32600` `"Invalid Request"`;
+  an unknown method with an id returns `-32601` `"Method not found"`; invalid
+  params returns `-32602`; requests before `initialize` other than `ping`
+  return `-32002` `"Server not initialized"`; `notifications/initialized`
+  before `initialize` is silent and does not unlock the session; notifications
+  without an id get no response; blank, CRLF, and whitespace-only lines are
+  ignored.
+- Only EOF or a genuine stdin I/O failure stops the read loop; EOF exits 0.
+  Output remains one JSON-RPC object per line, and per-line input memory is
+  bounded by the 4 MiB line and 128-level depth limits.
+
 ---
 
 ## 2. Catalog

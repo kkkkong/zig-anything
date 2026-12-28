@@ -69,7 +69,7 @@ fn runMcp(init: std.process.Init) !void {
     };
     defer server.deinit();
 
-    const stdin_buffer = try init.gpa.alloc(u8, 4 * 1024 * 1024);
+    const stdin_buffer = try init.gpa.alloc(u8, mcp.stdin_buffer_bytes);
     defer init.gpa.free(stdin_buffer);
     var stdin_reader = std.Io.File.stdin().reader(init.io, stdin_buffer);
 
@@ -78,18 +78,24 @@ fn runMcp(init: std.process.Init) !void {
     var stdout_writer = std.Io.File.stdout().writer(init.io, stdout_buffer);
 
     while (true) {
-        const maybe_line = stdin_reader.interface.takeDelimiter('\n') catch |err| {
+        const input_line = mcp.readInputLine(&stdin_reader.interface) catch |err| {
             std.log.err("stdin read failed: {s}", .{@errorName(err)});
             break;
         };
-        const line = maybe_line orelse break;
-        const request_line = std.mem.trimEnd(u8, line, "\r");
-
-        if (std.mem.trim(u8, request_line, " \t").len == 0) continue;
-
-        server.handleLine(request_line, &stdout_writer.interface) catch |err| {
-            std.log.err("request failed: {s}", .{@errorName(err)});
-        };
+        switch (input_line) {
+            .eof => break,
+            .too_large => {
+                server.sendRequestTooLarge(&stdout_writer.interface) catch |err| {
+                    std.log.err("request failed: {s}", .{@errorName(err)});
+                };
+            },
+            .line => |request_line| {
+                if (std.mem.trim(u8, request_line, " \t").len == 0) continue;
+                server.handleLine(request_line, &stdout_writer.interface) catch |err| {
+                    std.log.err("request failed: {s}", .{@errorName(err)});
+                };
+            },
+        }
 
         stdout_writer.flush() catch |err| {
             std.log.err("stdout flush failed: {s}", .{@errorName(err)});

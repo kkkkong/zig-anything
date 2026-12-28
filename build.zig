@@ -7,7 +7,7 @@ pub fn build(b: *std.Build) void {
     const python = b.option(
         []const u8,
         "python",
-        "Python executable used by the fixture-test step",
+        "Python executable used by the protocol-fuzz and fixture-test steps",
     ) orelse if (builtin.os.tag == .windows) "python" else "python3";
     const allow_hang_test = b.option(
         bool,
@@ -62,6 +62,20 @@ pub fn build(b: *std.Build) void {
     protocol_cmd.step.dependOn(b.getInstallStep());
     const protocol_step = b.step("protocol-test", "Run the MCP stdio protocol smoke test");
     protocol_step.dependOn(&protocol_cmd.step);
+
+    const protocol_fuzz_cmd = b.addSystemCommand(&.{
+        python,
+        "tests/protocol_fuzz.py",
+        "--binary",
+    });
+    protocol_fuzz_cmd.addArtifactArg(exe);
+    protocol_fuzz_cmd.setCwd(b.path("."));
+    protocol_fuzz_cmd.step.dependOn(b.getInstallStep());
+    const protocol_fuzz_step = b.step(
+        "protocol-fuzz",
+        "Run deterministic MCP transport/protocol fuzz probes",
+    );
+    protocol_fuzz_step.dependOn(&protocol_fuzz_cmd.step);
 
     // Fixture/runner verification is deliberately a separate step. `zig build
     // test` stays fast; CI can invoke `zig build fixture-test` explicitly.

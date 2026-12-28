@@ -343,7 +343,10 @@ Run the fuzzer on the bridge itself:
 - Wire decoder: malformed lengths/tags/depth.
 - Host wrappers: nulls, huge strings, close/reuse, concurrent calls.
 - Case parser: duplicate keys, huge numbers, invalid UTF-8.
-- MCP parser: oversized lines, deep JSON, unknown methods.
+- MCP parser: oversized lines, deep JSON, unknown methods. Wired as the
+  `zig build protocol-fuzz` step over `tests/protocol_fuzz.py` for the stdio
+  transport, including discard-and-continue for lines over 4 MiB and a
+  128-container-level depth limit.
 
 ### 4.6 Cross-platform CI
 

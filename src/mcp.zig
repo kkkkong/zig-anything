@@ -4,6 +4,69 @@ const tools = @import("tools.zig");
 const zig_api = @import("zig_api.zig");
 const version = @import("version.zig");
 
+/// MCP stdio transport limits. Oversized lines are discarded through the
+/// newline and receive one JSON-RPC error; deeper JSON is rejected before
+/// value parsing.
+pub const max_input_line_bytes: usize = 4 * 1024 * 1024;
+pub const max_json_depth: usize = 128;
+/// One spare byte for `\n`, plus one for the optional `\r` in CRLF, so a line
+/// of exactly `max_input_line_bytes` bytes is accepted with either terminator.
+pub const stdin_buffer_bytes: usize = max_input_line_bytes + 2;
+
+pub const InputLine = union(enum) {
+    line: []const u8,
+    too_large,
+    eof,
+};
+
+pub fn readInputLine(reader: *std.Io.Reader) error{ReadFailed}!InputLine {
+    return readInputLineWithLimit(reader, max_input_line_bytes);
+}
+
+/// Reads one NDJSON line without allocating a line buffer. Only a real
+/// newline terminator (LF or CRLF) strips one trailing `\r`; a lone `\r` at
+/// EOF is content and counts toward the line length. A line longer than
+/// `max_bytes` is reported as `.too_large` after its remainder (including the
+/// newline, if present) is consumed so the next read starts exactly at the
+/// next line.
+pub fn readInputLineWithLimit(
+    reader: *std.Io.Reader,
+    max_bytes: usize,
+) error{ReadFailed}!InputLine {
+    const inclusive = reader.takeDelimiterInclusive('\n') catch |err| switch (err) {
+        error.ReadFailed => return error.ReadFailed,
+        error.StreamTooLong => {
+            try discardThroughNewline(reader);
+            return .too_large;
+        },
+        error.EndOfStream => {
+            // No LF before EOF: consume and return the remaining bytes without
+            // stripping anything. A trailing lone CR here is content.
+            const eof_line = reader.takeDelimiter('\n') catch |eof_err| switch (eof_err) {
+                error.ReadFailed => return error.ReadFailed,
+                error.StreamTooLong => return .too_large,
+            } orelse return .eof;
+            if (eof_line.len > max_bytes) return .too_large;
+            return .{ .line = eof_line };
+        },
+    };
+    const raw_line = inclusive[0 .. inclusive.len - 1];
+    const line = if (raw_line.len > 0 and raw_line[raw_line.len - 1] == '\r')
+        raw_line[0 .. raw_line.len - 1]
+    else
+        raw_line;
+    if (line.len > max_bytes) return .too_large;
+    return .{ .line = line };
+}
+
+fn discardThroughNewline(reader: *std.Io.Reader) error{ReadFailed}!void {
+    const discarded = reader.discardDelimiterInclusive('\n') catch |err| switch (err) {
+        error.ReadFailed => return error.ReadFailed,
+        error.EndOfStream => 0,
+    };
+    _ = discarded;
+}
+
 const instructions =
     \\zig-anything proves rewrites by recorded behavior. Work in this order:
     \\analyze -> bridge -> record -> lock -> write port.zig -> diff -> fuzz
@@ -48,10 +111,33 @@ pub const Server = struct {
         self.api_cache = null;
     }
 
+    pub fn sendRequestTooLarge(self: *Server, writer: *std.Io.Writer) !void {
+        var arena_state = std.heap.ArenaAllocator.init(self.gpa);
+        defer arena_state.deinit();
+        try self.sendError(
+            writer,
+            arena_state.allocator(),
+            .null,
+            -32600,
+            "Request too large",
+            null,
+        );
+    }
+
     pub fn handleLine(self: *Server, line: []const u8, writer: *std.Io.Writer) !void {
+        if (line.len > max_input_line_bytes) {
+            try self.sendRequestTooLarge(writer);
+            return;
+        }
+
         var arena_state = std.heap.ArenaAllocator.init(self.gpa);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
+
+        if (!try validateJsonDepth(arena, line, max_json_depth)) {
+            try self.sendError(writer, arena, .null, -32700, "Parse error", null);
+            return;
+        }
 
         const parsed = std.json.parseFromSliceLeaky(
             std.json.Value,
@@ -98,7 +184,8 @@ pub const Server = struct {
         }
 
         if (std.mem.eql(u8, method, "notifications/initialized")) {
-            self.initialized = true;
+            // A notification is silent and never unlocks a session by itself;
+            // only a successful `initialize` request sets `initialized`.
             return;
         }
 
@@ -415,6 +502,32 @@ fn writeJson(writer: *std.Io.Writer, value: std.json.Value) !void {
     try writer.writeByte('\n');
 }
 
+/// Validates JSON syntax (including UTF-8, NUL, and trailing-garbage rejection)
+/// and container nesting depth before any full value parse. The scanner is
+/// iterative; it uses a heap BitStack and never recurses on the input.
+fn validateJsonDepth(
+    allocator: std.mem.Allocator,
+    line: []const u8,
+    max_depth: usize,
+) !bool {
+    var scanner = std.json.Scanner.initCompleteInput(allocator, line);
+    defer scanner.deinit();
+
+    while (true) {
+        const token = scanner.next() catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return false,
+        };
+        switch (token) {
+            .object_begin, .array_begin => {
+                if (scanner.stackHeight() > max_depth) return false;
+            },
+            .end_of_document => return true,
+            else => {},
+        }
+    }
+}
+
 fn isSupportedProtocol(candidate: []const u8) bool {
     for (version.supported_protocol_versions) |supported| {
         if (std.mem.eql(u8, candidate, supported)) return true;
@@ -643,4 +756,288 @@ test "notifications do not get responses" {
     const response = try exchange(&harness, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
     defer std.testing.allocator.free(response);
     try std.testing.expectEqual(@as(usize, 0), response.len);
+}
+
+test "bounded line reader accepts limit, discards oversized, and preserves next line" {
+    const max_bytes: usize = 8;
+    var buffer: [max_bytes + 2]u8 = undefined;
+    const calls = [_]std.testing.Reader.Call{
+        .{ .buffer = "abcdefgh\n" },
+        .{ .buffer = "ijklmnop\r\n" },
+        .{ .buffer = "abcdefghi\n" },
+        .{ .buffer = "0123456789ABCDEFGHIJ\n" },
+        .{ .buffer = "ok\n" },
+        .{ .buffer = "123456789" },
+    };
+    var test_reader = std.testing.Reader.init(&buffer, &calls);
+    const reader = &test_reader.interface;
+
+    const at_limit = try readInputLineWithLimit(reader, max_bytes);
+    switch (at_limit) {
+        .line => |line| try std.testing.expectEqualStrings("abcdefgh", line),
+        else => return error.TestUnexpectedResult,
+    }
+
+    const at_limit_crlf = try readInputLineWithLimit(reader, max_bytes);
+    switch (at_limit_crlf) {
+        .line => |line| try std.testing.expectEqualStrings("ijklmnop", line),
+        else => return error.TestUnexpectedResult,
+    }
+
+    const over_by_one = try readInputLineWithLimit(reader, max_bytes);
+    try std.testing.expect(over_by_one == .too_large);
+
+    const over_by_many = try readInputLineWithLimit(reader, max_bytes);
+    try std.testing.expect(over_by_many == .too_large);
+
+    const after_discard = try readInputLineWithLimit(reader, max_bytes);
+    switch (after_discard) {
+        .line => |line| try std.testing.expectEqualStrings("ok", line),
+        else => return error.TestUnexpectedResult,
+    }
+
+    const over_at_eof = try readInputLineWithLimit(reader, max_bytes);
+    try std.testing.expect(over_at_eof == .too_large);
+
+    const at_eof = try readInputLineWithLimit(reader, max_bytes);
+    try std.testing.expect(at_eof == .eof);
+}
+
+test "request too large response has exact contract shape" {
+    var harness: TestHarness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    errdefer out.deinit();
+    try harness.server.sendRequestTooLarge(&out.writer);
+    const response = try out.toOwnedSlice();
+    defer std.testing.allocator.free(response);
+    try std.testing.expectEqualStrings(
+        "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Request too large\"}}\n",
+        response,
+    );
+}
+
+fn buildNestedPing(allocator: std.mem.Allocator, array_depth: usize) ![]u8 {
+    var out = std.array_list.Managed(u8).init(allocator);
+    errdefer out.deinit();
+    try out.appendSlice("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":{\"x\":");
+    for (0..array_depth) |_| try out.append('[');
+    try out.append('0');
+    for (0..array_depth) |_| try out.append(']');
+    try out.appendSlice("}}");
+    return out.toOwnedSlice();
+}
+
+fn expectPingWorks(harness: *TestHarness, id: i64) !void {
+    var buf: [128]u8 = undefined;
+    const line = try std.fmt.bufPrint(
+        &buf,
+        "{{\"jsonrpc\":\"2.0\",\"id\":{d},\"method\":\"ping\"}}",
+        .{id},
+    );
+    const response = try exchange(harness, line);
+    defer std.testing.allocator.free(response);
+    try std.testing.expect(std.mem.indexOf(u8, response, "\"result\":{}") != null);
+    var id_buf: [32]u8 = undefined;
+    const id_text = try std.fmt.bufPrint(&id_buf, "\"id\":{d}", .{id});
+    try std.testing.expect(std.mem.indexOf(u8, response, id_text) != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "-32700") == null);
+}
+
+test "json depth limit accepts 128 and rejects deeper without crashing" {
+    var harness: TestHarness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    try initializeServer(&harness);
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // Root object + params object + 126 arrays = 128 container levels.
+    const line_128 = try buildNestedPing(arena, 126);
+    const response_128 = try exchange(&harness, line_128);
+    defer std.testing.allocator.free(response_128);
+    try std.testing.expect(std.mem.indexOf(u8, response_128, "\"result\":{}") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response_128, "\"id\":1") != null);
+
+    // One more array crosses the 128-level limit.
+    const line_129 = try buildNestedPing(arena, 127);
+    const response_129 = try exchange(&harness, line_129);
+    defer std.testing.allocator.free(response_129);
+    try std.testing.expect(std.mem.indexOf(u8, response_129, "\"id\":null") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response_129, "-32700") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response_129, "\"Parse error\"") != null);
+
+    const deep_depths = [_]usize{ 10000, 100000 };
+    for (deep_depths) |total_depth| {
+        const deep_line = try buildNestedPing(arena, total_depth - 2);
+        const deep_response = try exchange(&harness, deep_line);
+        defer std.testing.allocator.free(deep_response);
+        try std.testing.expect(std.mem.indexOf(u8, deep_response, "\"id\":null") != null);
+        try std.testing.expect(std.mem.indexOf(u8, deep_response, "-32700") != null);
+        try std.testing.expect(std.mem.indexOf(u8, deep_response, "\"Parse error\"") != null);
+    }
+
+    try expectPingWorks(&harness, 9);
+}
+
+test "malformed input returns parse error and server continues" {
+    var harness: TestHarness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    try initializeServer(&harness);
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var lines = std.array_list.Managed([]const u8).init(arena);
+    try lines.append("{\"jsonrpc\":\"2.0\",");
+    try lines.append("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"} trailing");
+    try lines.append("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}{}");
+
+    var invalid_utf8 = std.array_list.Managed(u8).init(arena);
+    try invalid_utf8.appendSlice("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":\"");
+    try invalid_utf8.append(0xff);
+    try invalid_utf8.appendSlice("\"}");
+    try lines.append(invalid_utf8.items);
+
+    var nul_line = std.array_list.Managed(u8).init(arena);
+    try nul_line.appendSlice("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}");
+    try nul_line.append(0);
+    try lines.append(nul_line.items);
+
+    for (lines.items, 0..) |bad_line, index| {
+        const response = try exchange(&harness, bad_line);
+        defer std.testing.allocator.free(response);
+        try std.testing.expect(std.mem.indexOf(u8, response, "\"jsonrpc\":\"2.0\"") != null);
+        try std.testing.expect(std.mem.indexOf(u8, response, "\"id\":null") != null);
+        try std.testing.expect(std.mem.indexOf(u8, response, "\"code\":-32700") != null);
+        try std.testing.expect(std.mem.indexOf(u8, response, "\"message\":\"Parse error\"") != null);
+        try std.testing.expect(std.mem.indexOf(u8, response, "\"data\"") == null);
+        try expectPingWorks(&harness, 100 + @as(i64, @intCast(index)));
+    }
+}
+
+test "wrong top-level or missing method is invalid request and server continues" {
+    var harness: TestHarness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    try initializeServer(&harness);
+
+    const invalid_requests = [_][]const u8{
+        "[]",
+        "\"hi\"",
+        "42",
+        "true",
+        "null",
+        "{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"ping\"}",
+        "{\"jsonrpc\":\"2.0\",\"id\":1}",
+        "{\"id\":1,\"method\":\"ping\"}",
+    };
+    for (invalid_requests) |line| {
+        const response = try exchange(&harness, line);
+        defer std.testing.allocator.free(response);
+        try std.testing.expect(std.mem.indexOf(u8, response, "\"id\":null") != null);
+        try std.testing.expect(std.mem.indexOf(u8, response, "\"code\":-32600") != null);
+        try std.testing.expect(std.mem.indexOf(u8, response, "\"Invalid Request") != null);
+    }
+
+    try expectPingWorks(&harness, 55);
+}
+
+test "unknown notifications stay silent and unknown request reports method not found" {
+    var harness: TestHarness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    try initializeServer(&harness);
+
+    const notification = try exchange(&harness, "{\"jsonrpc\":\"2.0\",\"method\":\"unknown/notify\"}");
+    defer std.testing.allocator.free(notification);
+    try std.testing.expectEqual(@as(usize, 0), notification.len);
+
+    const request = try exchange(&harness, "{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"unknown/request\"}");
+    defer std.testing.allocator.free(request);
+    try std.testing.expect(std.mem.indexOf(u8, request, "\"id\":77") != null);
+    try std.testing.expect(std.mem.indexOf(u8, request, "\"code\":-32601") != null);
+    try std.testing.expect(std.mem.indexOf(u8, request, "\"message\":\"Method not found\"") != null);
+}
+
+test "notifications initialized does not unlock pre-initialize requests" {
+    var harness: TestHarness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    const notification = try exchange(&harness, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
+    defer std.testing.allocator.free(notification);
+    try std.testing.expectEqual(@as(usize, 0), notification.len);
+    try std.testing.expect(!harness.server.initialized);
+
+    const blocked = try exchange(&harness, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/list\"}");
+    defer std.testing.allocator.free(blocked);
+    try std.testing.expect(std.mem.indexOf(u8, blocked, "\"id\":5") != null);
+    try std.testing.expect(std.mem.indexOf(u8, blocked, "\"code\":-32002") != null);
+    try std.testing.expect(std.mem.indexOf(u8, blocked, "\"message\":\"Server not initialized\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, blocked, "\"tools\"") == null);
+
+    try expectPingWorks(&harness, 6);
+
+    const init_response = try exchange(
+        &harness,
+        "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}",
+    );
+    defer std.testing.allocator.free(init_response);
+    try std.testing.expect(std.mem.indexOf(u8, init_response, "\"id\":7") != null);
+    try std.testing.expect(std.mem.indexOf(u8, init_response, "\"serverInfo\"") != null);
+    try std.testing.expect(harness.server.initialized);
+
+    const tools_response = try exchange(&harness, "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/list\"}");
+    defer std.testing.allocator.free(tools_response);
+    try std.testing.expect(std.mem.indexOf(u8, tools_response, "\"id\":8") != null);
+    try std.testing.expect(std.mem.indexOf(u8, tools_response, "\"tools\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, tools_response, "-32002") == null);
+}
+
+test "lone CR at EOF is content and counts toward the line limit" {
+    const max_bytes: usize = 8;
+    var buffer: [max_bytes + 2]u8 = undefined;
+    const calls = [_]std.testing.Reader.Call{
+        .{ .buffer = "abcdefgh\n" },
+        .{ .buffer = "ijklmnop\r\n" },
+        .{ .buffer = "abcdefgh\r" },
+    };
+    var test_reader = std.testing.Reader.init(&buffer, &calls);
+    const reader = &test_reader.interface;
+
+    const exact_lf = try readInputLineWithLimit(reader, max_bytes);
+    switch (exact_lf) {
+        .line => |line| try std.testing.expectEqualStrings("abcdefgh", line),
+        else => return error.TestUnexpectedResult,
+    }
+
+    const exact_crlf = try readInputLineWithLimit(reader, max_bytes);
+    switch (exact_crlf) {
+        .line => |line| try std.testing.expectEqualStrings("ijklmnop", line),
+        else => return error.TestUnexpectedResult,
+    }
+
+    // Nine content bytes (eight letters + lone CR) at EOF exceed max_bytes.
+    const over_lone_cr = try readInputLineWithLimit(reader, max_bytes);
+    try std.testing.expect(over_lone_cr == .too_large);
+    const eof = try readInputLineWithLimit(reader, max_bytes);
+    try std.testing.expect(eof == .eof);
+
+    // Exactly max_bytes (seven letters + lone CR) at EOF is accepted as content.
+    var buffer2: [max_bytes + 2]u8 = undefined;
+    const calls2 = [_]std.testing.Reader.Call{
+        .{ .buffer = "abcdefg\r" },
+    };
+    var test_reader2 = std.testing.Reader.init(&buffer2, &calls2);
+    const reader2 = &test_reader2.interface;
+    const at_limit_lone_cr = try readInputLineWithLimit(reader2, max_bytes);
+    switch (at_limit_lone_cr) {
+        .line => |line| try std.testing.expectEqualStrings("abcdefg\r", line),
+        else => return error.TestUnexpectedResult,
+    }
 }

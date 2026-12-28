@@ -62,6 +62,7 @@ find fixtures -type d \( -name .zig-cache -o -name zig-out \) -prune -exec rm -r
 
 zig build test
 zig build test -Doptimize=ReleaseSafe
+zig build protocol-fuzz
 zig build fixture-test -Dallow-hang-test=true
 
 mkdir -p "$ARTIFACTS"

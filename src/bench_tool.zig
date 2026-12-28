@@ -129,26 +129,35 @@ pub fn run(ctx: *tool.Context, args: std.json.Value) !tool.Outcome {
     defer result.deinit(ctx.gpa);
 
     const data = try resultData(ctx.arena, &result);
-    const summary = if (!parsed.verify)
-        try std.fmt.allocPrint(
-            ctx.arena,
+    const summary = try summaryText(ctx.arena, parsed.verify, &result);
+
+    return .{ .ok = .{ .summary = summary, .data = data } };
+}
+
+fn summaryText(
+    arena: std.mem.Allocator,
+    verify_requested: bool,
+    result: *const bench.Result,
+) ![]const u8 {
+    if (!verify_requested) {
+        return std.fmt.allocPrint(
+            arena,
             "bench: {s} (UNVERIFIED: outputs were not compared; run diff first)",
             .{result.unit},
-        )
-    else if (result.mismatched_cases > 0)
-        try std.fmt.allocPrint(
-            ctx.arena,
-            "bench: {s} (MISMATCH: {d}/{d} cases differed; run diff for details)",
-            .{ result.unit, result.mismatched_cases, result.total_cases },
-        )
-    else
-        try std.fmt.allocPrint(
-            ctx.arena,
+        );
+    }
+    if (result.verified) {
+        return std.fmt.allocPrint(
+            arena,
             "bench: {s} (VERIFIED: outputs matched for {d} cases)",
             .{ result.unit, result.total_cases },
         );
-
-    return .{ .ok = .{ .summary = summary, .data = data } };
+    }
+    return std.fmt.allocPrint(
+        arena,
+        "bench: {s} (MISMATCH: {d}/{d} cases differed; run diff for details)",
+        .{ result.unit, result.mismatched_cases, result.total_cases },
+    );
 }
 
 const ParseError = tool.ArgumentError || error{ExpectedBool};
@@ -188,17 +197,17 @@ fn resultData(arena: std.mem.Allocator, result: *const bench.Result) !std.json.V
 fn toOutput(arena: std.mem.Allocator, result: *const bench.Result) !BenchOut {
     const verification = if (!result.verify)
         "bench measures speed only; run diff to compare outputs"
-    else if (result.mismatched_cases > 0)
-        try std.fmt.allocPrint(
-            arena,
-            "outputs differed for {d} of {d} cases; run diff for details",
-            .{ result.mismatched_cases, result.total_cases },
-        )
-    else
+    else if (result.verified)
         try std.fmt.allocPrint(
             arena,
             "outputs matched for {d} cases (live diff)",
             .{result.total_cases},
+        )
+    else
+        try std.fmt.allocPrint(
+            arena,
+            "outputs differed for {d} of {d} cases; run diff for details",
+            .{ result.mismatched_cases, result.total_cases },
         );
     return .{
         .unit = result.unit,
@@ -437,6 +446,26 @@ test "bench output keeps unverified and verified contract fields" {
     );
     try std.testing.expectEqual(@as(u64, 3), mismatched.mismatched_cases);
 
+    result.verified = false;
+    result.verified_cases = 20;
+    result.mismatched_cases = 0;
+    result.verdict = "ship";
+    const incomplete = try toOutput(arena, &result);
+    try std.testing.expect(!incomplete.verified);
+    try std.testing.expectEqualStrings(
+        "outputs differed for 0 of 21 cases; run diff for details",
+        incomplete.verification,
+    );
+    try std.testing.expectEqual(@as(u64, 0), incomplete.mismatched_cases);
+    try std.testing.expectEqualStrings(
+        "bench: slugify (MISMATCH: 0/21 cases differed; run diff for details)",
+        try summaryText(arena, true, &result),
+    );
+
+    result.verified = false;
+    result.verified_cases = 18;
+    result.mismatched_cases = 3;
+    result.verdict = "mismatch";
     const data = try resultData(arena, &result);
     try std.testing.expectEqualStrings("mismatch", tool.getString(data, "verdict").?);
     try std.testing.expectEqual(false, tool.getBool(data, "verified").?);

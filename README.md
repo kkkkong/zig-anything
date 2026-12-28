@@ -33,8 +33,14 @@ build-test matrix (optional ReleaseFast, with per-command timeout,
 recorded-only, and writes deterministic pass/failure `evidence/gate.json`
 (19 checks by default, validated against a schema); `bench` is explicitly
 unverified unless opt-in `verify:true` runs a separate live output comparison
-with `diff` canonical semantics. Root
-`zig build fixture-test` verifies Python, the fixture, the shared core, live
+with `diff` canonical semantics. MCP transport validates input before parsing:
+lines above 4 MiB are discarded through the newline with one `-32600` `Request
+too large` error, JSON nesting beyond 128 container levels is rejected with
+`-32700`, and malformed input never terminates or desynchronizes the server.
+`zig build protocol-fuzz` runs deterministic malformed-input probes, and the
+committed Wave 12 mutation suite (`tests/mutation_suite.py`) covers 30 injected
+port bugs with a recorded 30/30 clean-run kill in `tests/mutations/last_run.json`.
+Root `zig build fixture-test` verifies Python, the fixture, the shared core, live
 diff, seeded fuzz, record -> recorded diff, gate, and the MCP tools. The rest of
 the behavior loop is still being wired. See
 [`docs/scaffold.md`](docs/scaffold.md),
@@ -232,6 +238,7 @@ Zig package).
 zig build -Doptimize=ReleaseSafe
 zig build test
 zig build protocol-test
+zig build protocol-fuzz  # Python deterministic malformed-MCP probes
 zig build fixture-test   # Python + fixture + core + fuzz/record/diff/gate checks
 
 # check the toolchain and workspace
@@ -247,8 +254,8 @@ zig build fixture-test   # Python + fixture + core + fuzz/record/diff/gate check
 On Windows the binary is `zig-out\bin\zig-anything.exe`. If Zig 0.17.1 is not on
 `PATH`, set `ZIG_EXE` to its executable before running `doctor` or `zig_api`.
 `protocol-test` requires Node.js (the smoke test is `tests/protocol_smoke.mjs`).
-`fixture-test` also requires Node.js and Python's `jsonschema` package. On
-Ubuntu/Debian:
+`protocol-fuzz` requires Python 3 (stdlib only). `fixture-test` also requires
+Node.js and Python's `jsonschema` package. On Ubuntu/Debian:
 
 ```bash
 python3 -m pip install --break-system-packages -r tests/requirements.txt

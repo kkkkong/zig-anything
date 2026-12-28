@@ -10,6 +10,7 @@ It:
   (set `USE_SYSTEM_ZIG=1` only when the CI image verifies its own Zig binary)
 - copies the checkout without `.zig-cache`, `zig-out`, `.git`, or `artifacts`
 - runs `zig build test` in Debug and ReleaseSafe
+- runs `zig build protocol-fuzz` (400 deterministic transport probes)
 - runs `zig build fixture-test -Dallow-hang-test=true`
 - gates the committed `slugify`, `echo`, and `echo-bool` fixtures (19 checks each)
 - copies `gate.json`, `cases.recorded.jsonl`, and kept fuzz cases to `$ARTIFACTS`
