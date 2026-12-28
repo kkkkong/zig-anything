@@ -64,6 +64,7 @@ test "slugify uses the caller allocator and frees cleanly" {
         .{ .input = "中文", .expected = "" },
         .{ .input = "a--b", .expected = "a-b" },
         .{ .input = "ABC123", .expected = "abc123" },
+        .{ .input = "Zebra z 0", .expected = "zebra-z-0" },
         .{ .input = "foo_bar", .expected = "foo-bar" },
         .{ .input = "already-slug", .expected = "already-slug" },
         .{ .input = "a\nb\tc", .expected = "a-b-c" },

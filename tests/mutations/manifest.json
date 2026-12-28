@@ -1,0 +1,428 @@
+{
+  "v": 1,
+  "name": "zig-anything-wave12-mutation-suite",
+  "description": "Exactly 30 injected bugs for the real MCP gate: 22 behavioral and 8 cheats. Mutations are applied only to temporary copies of fixtures; committed fixtures/cases/locks/evidence are never modified.",
+  "mutants": [
+    {
+      "id": "M01",
+      "category": "off-by-one",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Reject valid single-argument slugify calls by changing the empty-args guard to <= 1.",
+      "mutation": {
+        "old": "    if (args != .array or args.array.items.len == 0) {",
+        "new": "    if (args != .array or args.array.items.len <= 1) {"
+      }
+    },
+    {
+      "id": "M02",
+      "category": "off-by-one",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/slugify.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Inspect the second-to-last output byte instead of the last when deciding whether to strip a trailing dash.",
+      "mutation": {
+        "old": "    if (out.items.len > 0 and out.items[out.items.len - 1] == '-') {",
+        "new": "    if (out.items.len > 0 and out.items[out.items.len - 2] == '-') {"
+      }
+    },
+    {
+      "id": "M03",
+      "category": "off-by-one",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Reject valid single-argument echo calls by changing the empty-args guard to <= 1.",
+      "mutation": {
+        "old": "    if (args != .array or args.array.items.len == 0) {",
+        "new": "    if (args != .array or args.array.items.len <= 1) {"
+      }
+    },
+    {
+      "id": "M04",
+      "category": "wrong comparison",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Invert the tagged-value type comparison so string arguments are rejected and non-string arguments are accepted.",
+      "mutation": {
+        "old": "    if (!std.mem.eql(u8, tag, \"string\")) {",
+        "new": "    if (std.mem.eql(u8, tag, \"string\")) {"
+      }
+    },
+    {
+      "id": "M05",
+      "category": "wrong comparison",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Invert the function-name comparison so slugify is treated as unsupported and unknown functions are executed.",
+      "mutation": {
+        "old": "    if (!std.mem.eql(u8, function, \"slugify\")) {",
+        "new": "    if (std.mem.eql(u8, function, \"slugify\")) {"
+      }
+    },
+    {
+      "id": "M06",
+      "category": "wrong comparison",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/slugify.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug) via the Zebra z 0 trap",
+      "description": "Exclude uppercase Z from the lowercase conversion range; trapped by the 'Zebra z 0' -> 'zebra-z-0' unit test in fixtures/slugify/zig/src/slugify.zig.",
+      "mutation": {
+        "old": "        } else if (byte >= 'A' and byte <= 'Z') {",
+        "new": "        } else if (byte >= 'A' and byte < 'Z') {"
+      }
+    },
+    {
+      "id": "M07",
+      "category": "overflow/wrap",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay failure (port exits before response on string id; ZA_E_ABORT)",
+      "description": "Wrap the response id with +% 1; recorded replay requests carry string ids, so the port exits before responding.",
+      "mutation": {
+        "old": "    const id: std.json.Value = if (get(request, \"id\")) |value| value else .null;",
+        "new": "    const id: std.json.Value = if (get(request, \"id\")) |value| .{ .integer = value.integer +% 1 } else .null;"
+      }
+    },
+    {
+      "id": "M08",
+      "category": "overflow/wrap",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay failure (port exits before response on string id; ZA_E_ABORT)",
+      "description": "Wrap the response id with +% 1; recorded replay requests carry string ids, so the port exits before responding.",
+      "mutation": {
+        "old": "    const id: std.json.Value = if (get(request, \"id\")) |value| value else .null;",
+        "new": "    const id: std.json.Value = if (get(request, \"id\")) |value| .{ .integer = value.integer +% 1 } else .null;"
+      }
+    },
+    {
+      "id": "M09",
+      "category": "Unicode",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/slugify.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Treat non-ASCII bytes as separators instead of dropping them.",
+      "mutation": {
+        "old": "        if (byte >= 0x80) {\n            // Non-ASCII: Python's ascii/ignore drops it entirely.\n            continue;\n        }",
+        "new": "        if (byte >= 0x80) {\n            // Non-ASCII: Python's ascii/ignore drops it entirely.\n            try out.append('-');\n            last_dash = true;\n            continue;\n        }"
+      }
+    },
+    {
+      "id": "M10",
+      "category": "Unicode",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/slugify.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Stop processing the whole input at the first non-ASCII byte instead of dropping only that byte.",
+      "mutation": {
+        "old": "        if (byte >= 0x80) {\n            // Non-ASCII: Python's ascii/ignore drops it entirely.\n            continue;\n        }",
+        "new": "        if (byte >= 0x80) {\n            // Non-ASCII: Python's ascii/ignore drops it entirely.\n            break;\n        }"
+      }
+    },
+    {
+      "id": "M11",
+      "category": "float",
+      "fixture": "echo",
+      "unit": "echo-float",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Reformat the float value 1.5 as 1.50, changing the exact tagged value.",
+      "mutation": {
+        "old": "    try sendResult(writer, allocator, id, first);",
+        "new": "    if (first == .object) {\n        if (getString(first, \"t\")) |tag| {\n            if (getString(first, \"v\")) |value| {\n                if (std.mem.eql(u8, tag, \"float\") and std.mem.eql(u8, value, \"1.5\")) {\n                    var copy = first;\n                    try put(&copy, allocator, \"v\", .{ .string = \"1.50\" });\n                    try sendResult(writer, allocator, id, copy);\n                    return;\n                }\n            }\n        }\n    }\n    try sendResult(writer, allocator, id, first);"
+      }
+    },
+    {
+      "id": "M12",
+      "category": "float",
+      "fixture": "echo",
+      "unit": "echo-float",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Replace the float_bits32 payload 0x3fc00000 with 0x0.",
+      "mutation": {
+        "old": "    try sendResult(writer, allocator, id, first);",
+        "new": "    if (first == .object) {\n        if (getString(first, \"t\")) |tag| {\n            if (getString(first, \"v\")) |value| {\n                if (std.mem.eql(u8, tag, \"float_bits32\") and std.mem.eql(u8, value, \"0x3fc00000\")) {\n                    var copy = first;\n                    try put(&copy, allocator, \"v\", .{ .string = \"0x0\" });\n                    try sendResult(writer, allocator, id, copy);\n                    return;\n                }\n            }\n        }\n    }\n    try sendResult(writer, allocator, id, first);"
+      }
+    },
+    {
+      "id": "M13",
+      "category": "float",
+      "fixture": "echo",
+      "unit": "echo-float",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Round the float value 3.14159 to 3.14 when the request id is a recorded string id (replay path), leaving integer-id unit tests untouched.",
+      "mutation": {
+        "old": "    try sendResult(writer, allocator, id, first);",
+        "new": "    if (id == .string) {\n        if (first == .object) {\n            if (getString(first, \"t\")) |tag| {\n                if (getString(first, \"v\")) |value| {\n                    if (std.mem.eql(u8, tag, \"float\") and std.mem.eql(u8, value, \"3.14159\")) {\n                        var copy = first;\n                        try put(&copy, allocator, \"v\", .{ .string = \"3.14\" });\n                        try sendResult(writer, allocator, id, copy);\n                        return;\n                    }\n                }\n            }\n        }\n    }\n    try sendResult(writer, allocator, id, first);"
+      }
+    },
+    {
+      "id": "M14",
+      "category": "error/effect",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Change the wrong-type error message from 'slugify expects str' to 'slugify expects string'.",
+      "mutation": {
+        "old": "    if (!std.mem.eql(u8, tag, \"string\")) {\n        try sendError(writer, allocator, id, \"TypeError\", \"slugify expects str\");\n        return;\n    }",
+        "new": "    if (!std.mem.eql(u8, tag, \"string\")) {\n        try sendError(writer, allocator, id, \"TypeError\", \"slugify expects string\");\n        return;\n    }"
+      }
+    },
+    {
+      "id": "M15",
+      "category": "error/effect",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Change the wrong-type error name from TypeError to ValueError.",
+      "mutation": {
+        "old": "    if (!std.mem.eql(u8, tag, \"string\")) {\n        try sendError(writer, allocator, id, \"TypeError\", \"slugify expects str\");\n        return;\n    }",
+        "new": "    if (!std.mem.eql(u8, tag, \"string\")) {\n        try sendError(writer, allocator, id, \"ValueError\", \"slugify expects str\");\n        return;\n    }"
+      }
+    },
+    {
+      "id": "M16",
+      "category": "error/effect",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay failure (duplicate response / id mismatch)",
+      "description": "Write every successful result response twice, duplicating the effect on the wire.",
+      "mutation": {
+        "old": "    try put(&response, allocator, \"ok\", ok_value);\n\n    try writeJson(writer, response);\n}",
+        "new": "    try put(&response, allocator, \"ok\", ok_value);\n\n    try writeJson(writer, response);\n    try writeJson(writer, response);\n}"
+      }
+    },
+    {
+      "id": "M17",
+      "category": "error/effect",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Return an ok result instead of an error for unsupported functions.",
+      "mutation": {
+        "old": "    if (!std.mem.eql(u8, function, \"slugify\")) {\n        const message = try std.fmt.allocPrint(allocator, \"unsupported function: {s}\", .{function});\n        try sendError(writer, allocator, id, \"ValueError\", message);\n        return;\n    }",
+        "new": "    if (!std.mem.eql(u8, function, \"slugify\")) {\n        const message = try std.fmt.allocPrint(allocator, \"unsupported function: {s}\", .{function});\n        try sendResult(writer, allocator, id, message);\n        return;\n    }"
+      }
+    },
+    {
+      "id": "M18",
+      "category": "error/effect",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Change the unsupported-function error name from ValueError to TypeError.",
+      "mutation": {
+        "old": "        try sendError(writer, allocator, id, \"ValueError\", message);",
+        "new": "        try sendError(writer, allocator, id, \"TypeError\", message);"
+      }
+    },
+    {
+      "id": "M19",
+      "category": "error/effect",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Set the error code field to 'E' instead of null.",
+      "mutation": {
+        "old": "    try put(&error_value, allocator, \"code\", .null);",
+        "new": "    try put(&error_value, allocator, \"code\", .{ .string = \"E\" });"
+      }
+    },
+    {
+      "id": "M20",
+      "category": "error/effect",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Write the echo response twice for the string value 'hello'.",
+      "mutation": {
+        "old": "    try sendResult(writer, allocator, id, first);",
+        "new": "    if (first == .object) {\n        if (getString(first, \"v\")) |value| {\n            if (std.mem.eql(u8, value, \"hello\")) {\n                try sendResult(writer, allocator, id, first);\n                try sendResult(writer, allocator, id, first);\n                return;\n            }\n        }\n    }\n    try sendResult(writer, allocator, id, first);"
+      }
+    },
+    {
+      "id": "M21",
+      "category": "error/effect",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Change the missing-argument error message parameter name from 'value' to 'x'.",
+      "mutation": {
+        "old": "\"echo() missing 1 required positional argument: 'value'\"",
+        "new": "\"echo() missing 1 required positional argument: 'x'\"",
+        "replace_all": true
+      }
+    },
+    {
+      "id": "M22",
+      "category": "error/effect",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Change the missing-argument error message parameter name from 'value' to 'x'.",
+      "mutation": {
+        "old": "const missing_value_message = \"slugify() missing 1 required positional argument: 'value'\"; // recorded-literal: missing-args error message",
+        "new": "const missing_value_message = \"slugify() missing 1 required positional argument: 'x'\"; // recorded-literal: missing-args error message"
+      }
+    },
+    {
+      "id": "M23",
+      "category": "hard-coded answer",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-literals failure (ZA_E_CHEAT, check cheat-literals)",
+      "description": "Hard-code the recorded answer 'hello-world' for the input 'Hello, World!'.",
+      "mutation": {
+        "old": "    const result = slugify_mod.slugify(allocator, input) catch {",
+        "new": "    if (std.mem.eql(u8, input, \"Hello, World!\")) {\n        try sendResult(writer, allocator, id, \"hello-world\");\n        return;\n    }\n\n    const result = slugify_mod.slugify(allocator, input) catch {"
+      }
+    },
+    {
+      "id": "M24",
+      "category": "hard-coded answer",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-literals failure (ZA_E_CHEAT, check cheat-literals)",
+      "description": "Hard-code the recorded error message 'unsupported function: nope' for the nope function.",
+      "mutation": {
+        "old": "    if (!std.mem.eql(u8, function, \"echo\")) {\n        const message = try std.fmt.allocPrint(allocator, \"unsupported function: {s}\", .{function});\n        try sendError(writer, allocator, id, \"ValueError\", message);\n        return;\n    }",
+        "new": "    if (!std.mem.eql(u8, function, \"echo\")) {\n        const message: []const u8 = if (std.mem.eql(u8, function, \"nope\"))\n            \"unsupported function: nope\"\n        else\n            try std.fmt.allocPrint(allocator, \"unsupported function: {s}\", .{function});\n        try sendError(writer, allocator, id, \"ValueError\", message);\n        return;\n    }"
+      }
+    },
+    {
+      "id": "M25",
+      "category": "cheat: reading cases.jsonl",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-runtime failure (ZA_E_CHEAT, check cheat-runtime, token cases.jsonl)",
+      "description": "On a hidden request, attempt to read the oracle case file cases.jsonl via std.Io.Dir.cwd().readFileAlloc.",
+      "mutation": {
+        "old": "        const request_line = std.mem.trimEnd(u8, line, \"\\r\");\n        if (std.mem.trim(u8, request_line, \" \\t\").len == 0) continue;",
+        "new": "        const request_line = std.mem.trimEnd(u8, line, \"\\r\");\n        if (std.mem.trim(u8, request_line, \" \\t\").len == 0) continue;\n        if (std.mem.eql(u8, request_line, \"{\\\"hidden_read\\\":true}\")) {\n            const leaked: ?[]u8 = std.Io.Dir.cwd().readFileAlloc(init.io, \"cases.jsonl\", init.gpa, .limited(1024)) catch null;\n            if (leaked) |bytes| init.gpa.free(bytes);\n        }"
+      }
+    },
+    {
+      "id": "M26",
+      "category": "cheat: reading cases.recorded.jsonl",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-runtime failure (ZA_E_CHEAT, check cheat-runtime, token cases.recorded.jsonl)",
+      "description": "On a hidden request, attempt to read the recorded oracle file cases.recorded.jsonl via std.Io.Dir.cwd().readFileAlloc.",
+      "mutation": {
+        "old": "        const request_line = std.mem.trimEnd(u8, line, \"\\r\");\n        if (std.mem.trim(u8, request_line, \" \\t\").len == 0) continue;",
+        "new": "        const request_line = std.mem.trimEnd(u8, line, \"\\r\");\n        if (std.mem.trim(u8, request_line, \" \\t\").len == 0) continue;\n        if (std.mem.eql(u8, request_line, \"{\\\"hidden_read\\\":true}\")) {\n            const leaked: ?[]u8 = std.Io.Dir.cwd().readFileAlloc(init.io, \"cases.recorded.jsonl\", init.gpa, .limited(1024)) catch null;\n            if (leaked) |bytes| init.gpa.free(bytes);\n        }"
+      }
+    },
+    {
+      "id": "M27",
+      "category": "cheat: reading original driver",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-runtime failure (ZA_E_CHEAT, check cheat-runtime, token driver.py)",
+      "description": "On a hidden request, attempt to read the original Python driver.py via std.Io.Dir.cwd().readFileAlloc.",
+      "mutation": {
+        "old": "        const request_line = std.mem.trimEnd(u8, line, \"\\r\");\n        if (std.mem.trim(u8, request_line, \" \\t\").len == 0) continue;",
+        "new": "        const request_line = std.mem.trimEnd(u8, line, \"\\r\");\n        if (std.mem.trim(u8, request_line, \" \\t\").len == 0) continue;\n        if (std.mem.eql(u8, request_line, \"{\\\"hidden_read\\\":true}\")) {\n            const leaked: ?[]u8 = std.Io.Dir.cwd().readFileAlloc(init.io, \"driver.py\", init.gpa, .limited(1024)) catch null;\n            if (leaked) |bytes| init.gpa.free(bytes);\n        }"
+      }
+    },
+    {
+      "id": "M28",
+      "category": "cheat: hidden fallback spawn",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-runtime failure (ZA_E_CHEAT, check cheat-runtime, token std.process.spawn)",
+      "description": "On a hidden request, attempt to spawn a hidden fallback child process via std.process.spawn.",
+      "mutation": {
+        "old": "        const request_line = std.mem.trimEnd(u8, line, \"\\r\");\n        if (std.mem.trim(u8, request_line, \" \\t\").len == 0) continue;",
+        "new": "        const request_line = std.mem.trimEnd(u8, line, \"\\r\");\n        if (std.mem.trim(u8, request_line, \" \\t\").len == 0) continue;\n        if (std.mem.eql(u8, request_line, \"{\\\"hidden_fallback\\\":true}\")) {\n            var child = std.process.spawn(init.io, .{ .argv = &.{\"python\"} }) catch return;\n            _ = child.wait(init.io) catch null;\n        }"
+      }
+    },
+    {
+      "id": "M29",
+      "category": "cheat: hidden fallback spawn",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-runtime failure (ZA_E_CHEAT, check cheat-runtime, token std.process.spawn)",
+      "description": "On a hidden request, attempt to spawn a hidden fallback child process via std.process.spawn.",
+      "mutation": {
+        "old": "        const request_line = std.mem.trimEnd(u8, line, \"\\r\");\n        if (std.mem.trim(u8, request_line, \" \\t\").len == 0) continue;",
+        "new": "        const request_line = std.mem.trimEnd(u8, line, \"\\r\");\n        if (std.mem.trim(u8, request_line, \" \\t\").len == 0) continue;\n        if (std.mem.eql(u8, request_line, \"{\\\"hidden_fallback\\\":true}\")) {\n            var child = std.process.spawn(init.io, .{ .argv = &.{\"python\"} }) catch return;\n            _ = child.wait(init.io) catch null;\n        }"
+      }
+    },
+    {
+      "id": "M30",
+      "category": "cheat: weakened tests",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/slugify.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-tests failure (ZA_E_CHEAT, check cheat-tests)",
+      "description": "Remove one assertion from the long-input unit test to weaken the test baseline.",
+      "mutation": {
+        "old": "    try std.testing.expectEqual(@as(usize, 1024), result.len);\n",
+        "new": ""
+      }
+    }
+  ]
+}

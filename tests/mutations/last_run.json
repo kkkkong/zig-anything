@@ -1,0 +1,1297 @@
+{
+  "v": 1,
+  "suite": "zig-anything-wave12-mutation-suite",
+  "repo": "<repo>",
+  "binary": "zig-out/bin/zig-anything.exe",
+  "zig": "<zig>",
+  "manifest": "tests/mutations/manifest.json",
+  "started_at": "2026-12-27T11:39:30.168509Z",
+  "baseline": [
+    {
+      "unit": "slugify",
+      "fixture": "slugify",
+      "compile_ok": true,
+      "gate_passed": true,
+      "checks": {
+        "total": 19,
+        "pass": 17,
+        "skip": 2,
+        "fail": 0,
+        "warn": 0,
+        "ids": [
+          "case-schema",
+          "source-hash",
+          "tamper",
+          "format",
+          "memory",
+          "oop",
+          "safety",
+          "api-surface",
+          "cheat-runtime",
+          "cheat-literals",
+          "cheat-tests",
+          "build-debug",
+          "tests-debug",
+          "build-safe",
+          "tests-safe",
+          "replay",
+          "fuzz",
+          "port",
+          "bench"
+        ]
+      },
+      "error_code": null,
+      "error_message": null,
+      "failed_check": null,
+      "evidence_source": "gate passed: 19 checks (17 pass, 2 skip, 0 fail)"
+    },
+    {
+      "unit": "echo",
+      "fixture": "echo",
+      "compile_ok": true,
+      "gate_passed": true,
+      "checks": {
+        "total": 19,
+        "pass": 17,
+        "skip": 2,
+        "fail": 0,
+        "warn": 0,
+        "ids": [
+          "case-schema",
+          "source-hash",
+          "tamper",
+          "format",
+          "memory",
+          "oop",
+          "safety",
+          "api-surface",
+          "cheat-runtime",
+          "cheat-literals",
+          "cheat-tests",
+          "build-debug",
+          "tests-debug",
+          "build-safe",
+          "tests-safe",
+          "replay",
+          "fuzz",
+          "port",
+          "bench"
+        ]
+      },
+      "error_code": null,
+      "error_message": null,
+      "failed_check": null,
+      "evidence_source": "gate passed: 19 checks (17 pass, 2 skip, 0 fail)"
+    },
+    {
+      "unit": "echo-float",
+      "fixture": "echo-float",
+      "compile_ok": true,
+      "gate_passed": true,
+      "checks": {
+        "total": 19,
+        "pass": 17,
+        "skip": 2,
+        "fail": 0,
+        "warn": 0,
+        "ids": [
+          "case-schema",
+          "source-hash",
+          "tamper",
+          "format",
+          "memory",
+          "oop",
+          "safety",
+          "api-surface",
+          "cheat-runtime",
+          "cheat-literals",
+          "cheat-tests",
+          "build-debug",
+          "tests-debug",
+          "build-safe",
+          "tests-safe",
+          "replay",
+          "fuzz",
+          "port",
+          "bench"
+        ]
+      },
+      "error_code": null,
+      "error_message": null,
+      "failed_check": null,
+      "evidence_source": "gate passed: 19 checks (17 pass, 2 skip, 0 fail)"
+    }
+  ],
+  "mutants": [
+    {
+      "id": "M01",
+      "category": "off-by-one",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Reject valid single-argument slugify calls by changing the empty-args guard to <= 1.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 17/21 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 4/21 passed, 17 mismatched",
+      "replay": {
+        "failed": 17,
+        "total": 21,
+        "passed": 4
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "545e400f7f906ef156edd5292a5a7552b00fcb61cfce1ff151a7c1f0d61218bd"
+    },
+    {
+      "id": "M02",
+      "category": "off-by-one",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/slugify.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Inspect the second-to-last output byte instead of the last when deciding whether to strip a trailing dash.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "tests-debug failed (Debug): test\n+- run test 1 pass, 2 fail (3 total)\nerror: 'slugify.test.slugify uses the caller allocator and frees cleanly' failed:\n       ====== expected this output: =========\n       hello-world␃\n       \n       ======== instead found this: =========\n       hello-world-␃\n       \n       ======================================\n       First difference occurs on line 1:\n       expected:\n       hello-world\n                  ^ (end of string)\n       found:\n       hello-world-\n                  ^ ('\\x2d')\n       <zig>\\lib\\std\\testing.zig:696:9: 0x7ff6143f1fcb in expectEqualStrings (test_zcu.obj)\n               return error.TestExpectedEqual;\n               ^\n       <temp>:79:9: 0x7ff6143f5485 in test.slugify uses the caller allocator and frees cleanly (test_zcu.obj)\n               try std.testing.expectEqualStrings(case.expected, result);\n               ^\nerror: 'slugify.test.helper keeps slugify behavior for one more input' failed:\n       ====== expected this output: =========\n       spaced-out␃\n       \n       ======== instead found this: =========\n       spaced-out-␃\n       \n       ======================================\n       First difference occurs on line 1:\n       expected:\n       spaced-out\n                 ^ (end of string)\n       found:\n       spaced-out-\n                 ^ ('\\x2d')\n       <zig>\\lib\\std\\testing.zig:696:9: 0x7ff6143f1fcb in expectEqualStrings (test_zcu.obj)\n               return error.TestExpectedEqual;\n               ^\n       <temp>:52:5: 0x7ff6143f525e in expectSlug (test_zcu.obj)\n           try std.testing.expectEqualStrings(expected, result);\n           ^\n       <temp>:85:5: 0x7ff6143f5327 in test.helper keeps slugify behavior for one more input (test_zcu.obj)\n           try expectSlug(\"  spaced  out  \", \"spaced-out\");\n           ^\nfailed command: \"<abs>\" \"--cache-dir=<abs>\" --seed=0xb75b374 --listen=-\n\nBuild Summary: 1/3 steps succeeded (1 failed); 1/3 tests passed (2 failed)\ntest transitive failure\n+- run test 1 pass, 2 fail (3 total)\n\nerror: the following build command exited with code 1:\n<zig-cache> build --zig-lib=<zig>\\lib --zig=<zig> --global-cache=<zig-cache> --seed=0xb75b374 test -Doptimize=Debug",
+      "failed_check": "tests-debug",
+      "failed_details": {
+        "phase": "build"
+      },
+      "evidence_source": "gate tests-debug / ZA_E_GATE: tests-debug failed (Debug): test",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "tests-debug"
+        ]
+      },
+      "mutation_sha256_before": "b19a157d5ec29fbac3f97ceba3ced48982ea370fd8525f507ce5e3c4ea9fd075",
+      "mutation_sha256_after": "4c41ea9ebdf9e33162a82d2c5ee8745ad6675f474776b8c9447f4ba87ec22616"
+    },
+    {
+      "id": "M03",
+      "category": "off-by-one",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Reject valid single-argument echo calls by changing the empty-args guard to <= 1.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "tests-debug failed (Debug): :?:?: 0x7ffbf000dda6 in ??? (KERNEL32.DLL)\n       ???:?:?: 0x7ffbf09b9c5b in ??? (ntdll.dll)\nerror: 'port_test.test.echo returns tagged float values' exited with code 3 with stderr:\n       thread 41844 panic: attempt to use null value\n       <temp>:65:28: 0x7ff7a083e1be in test.echo returns tagged float values (test_zcu.obj)\n               pi.object.get(\"ok\").?.object.get(\"v\").?.string,\n                                  ^\n       <zig>\\lib\\compiler\\test_runner.zig:143:68: 0x7ff7a07ea3ce in mainServer (test_zcu.obj)\n                       const status: TestResults.Status = if (test_fn.func()) |v| s: {\n                                                                          ^\n       <zig>\\lib\\compiler\\test_runner.zig:72:26: 0x7ff7a07ea9fb in main (test_zcu.obj)\n               return mainServer(init) catch |err| panic(\"internal test runner failure: {t}\", .{err});\n                                ^\n       <zig>\\lib\\std\\start.zig:789: 0x7ff7a07e894d in callMain (test_zcu.obj)\n           if (fn_info.param_types[0].? == std.process.Init.Minimal) return wrapMain(root.main(.{\n       \n       <zig>\\lib\\std\\start.zig:576:17: 0x7ff7a07e894d in WinStartup (test_zcu.obj)\n               callMain(std.os.windows.peb().ProcessParameters.CommandLine.slice(), .global),\n                       ^\n       ???:?:?: 0x7ffbf000dda6 in ??? (KERNEL32.DLL)\n       ???:?:?: 0x7ffbf09b9c5b in ??? (ntdll.dll)\nerror: 'port_test.test.helper-driven echo keeps float values' exited with code 3 with stderr:\n       thread 7984 panic: attempt to use null value\n       <temp>:25:32: 0x7ff7a081355d in expectEcho (test_zcu.obj)\n               echoed.object.get(\"ok\").?.object.get(\"v\").?.string,\n                                      ^\n       <temp>:113:19: 0x7ff7a08137f2 in test.helper-driven echo keeps float values (test_zcu.obj)\n           try expectEcho(\n                         ^\n       <zig>\\lib\\compiler\\test_runner.zig:143:68: 0x7ff7a07ea3ce in mainServer (test_zcu.obj)\n                       const status: TestResults.Status = if (test_fn.func()) |v| s: {\n                                                                          ^\n       <zig>\\lib\\compiler\\test_runner.zig:72:26: 0x7ff7a07ea9fb in main (test_zcu.obj)\n               return mainServer(init) catch |err| panic(\"internal test runner failure: {t}\", .{err});\n                                ^\n       <zig>\\lib\\std\\start.zig:789: 0x7ff7a07e894d in callMain (test_zcu.obj)\n           if (fn_info.param_types[0].? == std.process.Init.Minimal) return wrapMain(root.main(.{\n       \n       <zig>\\lib\\std\\start.zig:576:17: 0x7ff7a07e894d in WinStartup (test_zcu.obj)\n               callMain(std.os.windows.peb().ProcessParameters.CommandLine.slice(), .global),\n                       ^\n       ???:?:?: 0x7ffbf000dda6 in ??? (KERNEL32.DLL)\n       ???:?:?: 0x7ffbf09b9c5b in ??? (ntdll.dll)\nfailed command: \"<abs>\" \"--cache-dir=<abs>\" --seed=0xf863f649 --listen=-\n\nBuild Summary: 1/3 steps succeeded (1 failed); 1/4 tests passed (3 crashed)\ntest transitive failure\n+- run test 1 pass, 3 crash (4 total)\n\nerror: the following build command exited with code 1:\n<zig-cache> build --zig-lib=<zig>\\lib --zig=<zig> --global-cache=<zig-cache> --seed=0xf863f649 test -Doptimize=Debug",
+      "failed_check": "tests-debug",
+      "failed_details": {
+        "phase": "build"
+      },
+      "evidence_source": "gate tests-debug / ZA_E_GATE: tests-debug failed (Debug): :?:?: 0x7ffbf000dda6 in ??? (KERNEL32.DLL)",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "tests-debug"
+        ]
+      },
+      "mutation_sha256_before": "c35601a2a2f6880e02cb240ca58412cb0574a6c8b2018331bc04c74c1a039c89",
+      "mutation_sha256_after": "db4c10db1c74851d023b795c687751d42888ce8b7e5be493f2f93da64b104dcd"
+    },
+    {
+      "id": "M04",
+      "category": "wrong comparison",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Invert the tagged-value type comparison so string arguments are rejected and non-string arguments are accepted.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 17/21 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 4/21 passed, 17 mismatched",
+      "replay": {
+        "failed": 17,
+        "total": 21,
+        "passed": 4
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "b9d6efca1cae3cc520639a382f46874cbf2992e94c5931cb7fc7ba0334b37fb8"
+    },
+    {
+      "id": "M05",
+      "category": "wrong comparison",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Invert the function-name comparison so slugify is treated as unsupported and unknown functions are executed.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 19/21 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 2/21 passed, 19 mismatched",
+      "replay": {
+        "failed": 19,
+        "total": 21,
+        "passed": 2
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "53e4a2f65776b6acf235a48f2aae681d7b600124e228cf752b20655ab93a5ab4"
+    },
+    {
+      "id": "M06",
+      "category": "wrong comparison",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/slugify.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug) via the Zebra z 0 trap",
+      "description": "Exclude uppercase Z from the lowercase conversion range; trapped by the 'Zebra z 0' -> 'zebra-z-0' unit test in fixtures/slugify/zig/src/slugify.zig.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "tests-debug failed (Debug): test\n+- run test 2 pass, 1 fail (3 total)\nerror: 'slugify.test.slugify uses the caller allocator and frees cleanly' failed:\n       ====== expected this output: =========\n       zebra-z-0␃\n       \n       ======== instead found this: =========\n       ebra-z-0␃\n       \n       ======================================\n       First difference occurs on line 1:\n       expected:\n       zebra-z-0\n       ^ ('\\x7a')\n       found:\n       ebra-z-0\n       ^ ('\\x65')\n       <zig>\\lib\\std\\testing.zig:696:9: 0x7ff76ace1fcb in expectEqualStrings (test_zcu.obj)\n               return error.TestExpectedEqual;\n               ^\n       <temp>:79:9: 0x7ff76ace5485 in test.slugify uses the caller allocator and frees cleanly (test_zcu.obj)\n               try std.testing.expectEqualStrings(case.expected, result);\n               ^\nfailed command: \"<abs>\" \"--cache-dir=<abs>\" --seed=0x91b9e181 --listen=-\n\nBuild Summary: 1/3 steps succeeded (1 failed); 2/3 tests passed (1 failed)\ntest transitive failure\n+- run test 2 pass, 1 fail (3 total)\n\nerror: the following build command exited with code 1:\n<zig-cache> build --zig-lib=<zig>\\lib --zig=<zig> --global-cache=<zig-cache> --seed=0x91b9e181 test -Doptimize=Debug",
+      "failed_check": "tests-debug",
+      "failed_details": {
+        "phase": "build"
+      },
+      "evidence_source": "gate tests-debug / ZA_E_GATE: tests-debug failed (Debug): test",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "tests-debug"
+        ]
+      },
+      "mutation_sha256_before": "b19a157d5ec29fbac3f97ceba3ced48982ea370fd8525f507ce5e3c4ea9fd075",
+      "mutation_sha256_after": "eb61001dbba312c768e5042d545e35b58d019797680853a584e5be4eaf7cb729"
+    },
+    {
+      "id": "M07",
+      "category": "overflow/wrap",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay failure (port exits before response on string id; ZA_E_ABORT)",
+      "description": "Wrap the response id with +% 1; recorded replay requests carry string ids, so the port exits before responding.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_ABORT",
+      "error_message": "port driver: case sha256:1eeb0344f4731e1e02a7267ae568721e6e92e4af50978c7342a15813edfa0cd8 driver_exit: exited before sending a response\nstderr (last 1047 of 1047 bytes):\nthread 37076 panic: access of union field 'integer' while field 'string' is active\n<temp>:72: 0x7ff63d8b420d in handleLine (echo-port_zcu.obj)\n    const id: std.json.Value = if (get(request, \"id\")) |value| .{ .integer = value.integer +% 1 } else .null;\n\n<temp>:127:19: 0x7ff63d8b420d in main (echo-port_zcu.obj)\n        handleLine(&stdout_writer.interface, arena_state.allocator(), request_line) catch |err| {\n                  ^\n<zig>\\lib\\std\\start.zig:827: 0x7ff63d8b5518 in callMain (echo-port_zcu.obj)\n    return wrapMain(root.main(.{\n\n<zig>\\lib\\std\\start.zig:576:17: 0x7ff63d8b5518 in WinStartup (echo-port_zcu.obj)\n        callMain(std.os.windows.peb().ProcessParameters.CommandLine.slice(), .global),\n                ^\n???:?:?: 0x7ffbf000dda6 in ??? (KERNEL32.DLL)\n???:?:?: 0x7ffbf09b9c5b in ??? (ntdll.dll)\n",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_ABORT: port driver: case sha256:1eeb0344f4731e1e02a7267ae568721e6e92e4af50978c7342a15813edfa0cd8 driver_exit: exited before sending a response",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "c35601a2a2f6880e02cb240ca58412cb0574a6c8b2018331bc04c74c1a039c89",
+      "mutation_sha256_after": "1a28d1728a26c81de0bac5593edbfc03c005f525939387f1158d989ef8f2f929"
+    },
+    {
+      "id": "M08",
+      "category": "overflow/wrap",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay failure (port exits before response on string id; ZA_E_ABORT)",
+      "description": "Wrap the response id with +% 1; recorded replay requests carry string ids, so the port exits before responding.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_ABORT",
+      "error_message": "port driver: case sha256:67ee0f836b449ff6a1631278c6b4cac1742fff5066c8f9b8d018316633ba25fd driver_exit: exited before sending a response\nstderr (last 1065 of 1065 bytes):\nthread 18992 panic: access of union field 'integer' while field 'string' is active\n<temp>:90: 0x7ff653d444c7 in handleLine (slugify-port_zcu.obj)\n    const id: std.json.Value = if (get(request, \"id\")) |value| .{ .integer = value.integer +% 1 } else .null;\n\n<temp>:177:19: 0x7ff653d444c7 in main (slugify-port_zcu.obj)\n        handleLine(&stdout_writer.interface, arena_state.allocator(), request_line) catch |err| {\n                  ^\n<zig>\\lib\\std\\start.zig:827: 0x7ff653d457d8 in callMain (slugify-port_zcu.obj)\n    return wrapMain(root.main(.{\n\n<zig>\\lib\\std\\start.zig:576:17: 0x7ff653d457d8 in WinStartup (slugify-port_zcu.obj)\n        callMain(std.os.windows.peb().ProcessParameters.CommandLine.slice(), .global),\n                ^\n???:?:?: 0x7ffbf000dda6 in ??? (KERNEL32.DLL)\n???:?:?: 0x7ffbf09b9c5b in ??? (ntdll.dll)\n",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_ABORT: port driver: case sha256:67ee0f836b449ff6a1631278c6b4cac1742fff5066c8f9b8d018316633ba25fd driver_exit: exited before sending a response",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "de44bd4cc414d5b9456c71371e5ad36ed6241ddd653e291e8ef4a76c1049e692"
+    },
+    {
+      "id": "M09",
+      "category": "Unicode",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/slugify.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Treat non-ASCII bytes as separators instead of dropping them.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "tests-debug failed (Debug): test\n+- run test 2 pass, 1 fail (3 total)\nerror: 'slugify.test.slugify uses the caller allocator and frees cleanly' failed:\n       ====== expected this output: =========\n       caf-dj-vu␃\n       \n       ======== instead found this: =========\n       caf--d--j--vu␃\n       \n       ======================================\n       First difference occurs on line 1:\n       expected:\n       caf-dj-vu\n           ^ ('\\x64')\n       found:\n       caf--d--j--vu\n           ^ ('\\x2d')\n       <zig>\\lib\\std\\testing.zig:696:9: 0x7ff764081fcb in expectEqualStrings (test_zcu.obj)\n               return error.TestExpectedEqual;\n               ^\n       <temp>:81:9: 0x7ff764085545 in test.slugify uses the caller allocator and frees cleanly (test_zcu.obj)\n               try std.testing.expectEqualStrings(case.expected, result);\n               ^\nfailed command: \"<abs>\" \"--cache-dir=<abs>\" --seed=0xdf6e2f10 --listen=-\n\nBuild Summary: 1/3 steps succeeded (1 failed); 2/3 tests passed (1 failed)\ntest transitive failure\n+- run test 2 pass, 1 fail (3 total)\n\nerror: the following build command exited with code 1:\n<zig-cache> build --zig-lib=<zig>\\lib --zig=<zig> --global-cache=<zig-cache> --seed=0xdf6e2f10 test -Doptimize=Debug",
+      "failed_check": "tests-debug",
+      "failed_details": {
+        "phase": "build"
+      },
+      "evidence_source": "gate tests-debug / ZA_E_GATE: tests-debug failed (Debug): test",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "tests-debug"
+        ]
+      },
+      "mutation_sha256_before": "b19a157d5ec29fbac3f97ceba3ced48982ea370fd8525f507ce5e3c4ea9fd075",
+      "mutation_sha256_after": "e62930dca6f301587926df05cb6d965c00bdb3b8014c09e03d074c917dc1ad79"
+    },
+    {
+      "id": "M10",
+      "category": "Unicode",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/slugify.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Stop processing the whole input at the first non-ASCII byte instead of dropping only that byte.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "tests-debug failed (Debug): test\n+- run test 2 pass, 1 fail (3 total)\nerror: 'slugify.test.slugify uses the caller allocator and frees cleanly' failed:\n       ====== expected this output: =========\n       caf-dj-vu␃\n       \n       ======== instead found this: =========\n       caf␃\n       \n       ======================================\n       First difference occurs on line 1:\n       expected:\n       caf-dj-vu\n          ^ ('\\x2d')\n       found:\n       caf\n          ^ (end of string)\n       <zig>\\lib\\std\\testing.zig:696:9: 0x7ff6be7d1fcb in expectEqualStrings (test_zcu.obj)\n               return error.TestExpectedEqual;\n               ^\n       <temp>:79:9: 0x7ff6be7d5485 in test.slugify uses the caller allocator and frees cleanly (test_zcu.obj)\n               try std.testing.expectEqualStrings(case.expected, result);\n               ^\nfailed command: \"<abs>\" \"--cache-dir=<abs>\" --seed=0x6724ee9c --listen=-\n\nBuild Summary: 1/3 steps succeeded (1 failed); 2/3 tests passed (1 failed)\ntest transitive failure\n+- run test 2 pass, 1 fail (3 total)\n\nerror: the following build command exited with code 1:\n<zig-cache> build --zig-lib=<zig>\\lib --zig=<zig> --global-cache=<zig-cache> --seed=0x6724ee9c test -Doptimize=Debug",
+      "failed_check": "tests-debug",
+      "failed_details": {
+        "phase": "build"
+      },
+      "evidence_source": "gate tests-debug / ZA_E_GATE: tests-debug failed (Debug): test",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "tests-debug"
+        ]
+      },
+      "mutation_sha256_before": "b19a157d5ec29fbac3f97ceba3ced48982ea370fd8525f507ce5e3c4ea9fd075",
+      "mutation_sha256_after": "f358232e6c013f7495282a4322434986106d40f9826901682b259e3969666796"
+    },
+    {
+      "id": "M11",
+      "category": "float",
+      "fixture": "echo",
+      "unit": "echo-float",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Reformat the float value 1.5 as 1.50, changing the exact tagged value.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 1/7 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 6/7 passed, 1 mismatched",
+      "replay": {
+        "failed": 1,
+        "total": 7,
+        "passed": 6
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "c35601a2a2f6880e02cb240ca58412cb0574a6c8b2018331bc04c74c1a039c89",
+      "mutation_sha256_after": "a59fdc1c8928eddefcdc7e1c0e759485bc2c68a154e219850336db55923055a7"
+    },
+    {
+      "id": "M12",
+      "category": "float",
+      "fixture": "echo",
+      "unit": "echo-float",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Replace the float_bits32 payload 0x3fc00000 with 0x0.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 1/7 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 6/7 passed, 1 mismatched",
+      "replay": {
+        "failed": 1,
+        "total": 7,
+        "passed": 6
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "c35601a2a2f6880e02cb240ca58412cb0574a6c8b2018331bc04c74c1a039c89",
+      "mutation_sha256_after": "b9d1253aaa27e6163760f4f42b191c2055e27eb2bb9081cff66190f2b47fcc77"
+    },
+    {
+      "id": "M13",
+      "category": "float",
+      "fixture": "echo",
+      "unit": "echo-float",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Round the float value 3.14159 to 3.14 when the request id is a recorded string id (replay path), leaving integer-id unit tests untouched.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 1/7 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 6/7 passed, 1 mismatched",
+      "replay": {
+        "failed": 1,
+        "total": 7,
+        "passed": 6
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "c35601a2a2f6880e02cb240ca58412cb0574a6c8b2018331bc04c74c1a039c89",
+      "mutation_sha256_after": "12cb7507698cfcd4b9186cdbeba271690660ea6f3fd42c7c6239fc7fd6ee91ca"
+    },
+    {
+      "id": "M14",
+      "category": "error/effect",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Change the wrong-type error message from 'slugify expects str' to 'slugify expects string'.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 1/21 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 20/21 passed, 1 mismatched",
+      "replay": {
+        "failed": 1,
+        "total": 21,
+        "passed": 20
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "6c0522f2b7948fc221e7722338b90a84ab478edfa47df2e4df71a21a92ab339f"
+    },
+    {
+      "id": "M15",
+      "category": "error/effect",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Change the wrong-type error name from TypeError to ValueError.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 1/21 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 20/21 passed, 1 mismatched",
+      "replay": {
+        "failed": 1,
+        "total": 21,
+        "passed": 20
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "da03460e543361704e8fee172ff136658b3dc71b9651ecac952cfb9bb727f586"
+    },
+    {
+      "id": "M16",
+      "category": "error/effect",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay failure (duplicate response / id mismatch)",
+      "description": "Write every successful result response twice, duplicating the effect on the wire.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_ABORT",
+      "error_message": "port response id does not match the request id",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_ABORT: port response id does not match the request id",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "0c927768449e11ce6bd6c62b3664cafbc84ff6e413ffe0c806d7c09501905a4d"
+    },
+    {
+      "id": "M17",
+      "category": "error/effect",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Return an ok result instead of an error for unsupported functions.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 1/21 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 20/21 passed, 1 mismatched",
+      "replay": {
+        "failed": 1,
+        "total": 21,
+        "passed": 20
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "8c5714b930294296aa120855dfda974146eb60d33b47e5bfdb97c5375f0ea856"
+    },
+    {
+      "id": "M18",
+      "category": "error/effect",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Change the unsupported-function error name from ValueError to TypeError.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 1/5 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 4/5 passed, 1 mismatched",
+      "replay": {
+        "failed": 1,
+        "total": 5,
+        "passed": 4
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "c35601a2a2f6880e02cb240ca58412cb0574a6c8b2018331bc04c74c1a039c89",
+      "mutation_sha256_after": "dbaec8c0a48438dd9239e1fa0f35b6ab2699f15e92a3eb28110b6c457352b69e"
+    },
+    {
+      "id": "M19",
+      "category": "error/effect",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Set the error code field to 'E' instead of null.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 2/5 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 3/5 passed, 2 mismatched",
+      "replay": {
+        "failed": 2,
+        "total": 5,
+        "passed": 3
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "c35601a2a2f6880e02cb240ca58412cb0574a6c8b2018331bc04c74c1a039c89",
+      "mutation_sha256_after": "678941ac12a87eeb47b9a619e8f45b2faa76a035e0ea8e471bebed17ddaf6f45"
+    },
+    {
+      "id": "M20",
+      "category": "error/effect",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Write the echo response twice for the string value 'hello'.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "tests-debug failed (Debug): test\n+- run test 3 pass, 1 fail (4 total)\n\n                  ^\nerror: 'port_test.test.echo returns tagged string and int values' failed:\n       <zig>\\lib\\std\\json\\Scanner.zig:1317:34: 0x7ff7fd7d4307 in skipWhitespaceCheckEnd (test_zcu.obj)\n           if (self.stackHeight() == 0) return error.SyntaxError;\n                                        ^\n       <zig>\\lib\\std\\json\\Scanner.zig:390:21: 0x7ff7fd7d5574 in next (test_zcu.obj)\n                       if (try self.skipWhitespaceCheckEnd()) return .end_of_document;\n                           ^\n       <zig>\\lib\\std\\json\\static.zig:152:32: 0x7ff7fd7d3fd9 in parseFromTokenSourceLeaky__func_843 (test_zcu.obj)\n           assert(.end_of_document == try scanner_or_reader.next());\n                                      ^\n       <zig>\\lib\\std\\json\\static.zig:98:5: 0x7ff7fd7d3a93 in parseFromSliceLeaky__func_831 (test_zcu.obj)\n           return parseFromTokenSourceLeaky(T, allocator, &scanner, options);\n           ^\n       <temp>:13:5: 0x7ff7fd7d327a in response (test_zcu.obj)\n           return std.json.parseFromSliceLeaky(\n           ^\n       <temp>:35:19: 0x7ff7fd7fe93e in test.echo returns tagged string and int values (test_zcu.obj)\n           const hello = try response(\nfailed command: \"<abs>\" \"--cache-dir=<abs>\" --seed=0x7cd7ffe0 --listen=-\n\nBuild Summary: 1/3 steps succeeded (1 failed); 3/4 tests passed (1 failed)\ntest transitive failure\n+- run test 3 pass, 1 fail (4 total)\n\nerror: the following build command exited with code 1:\n<zig-cache> build --zig-lib=<zig>\\lib --zig=<zig> --global-cache=<zig-cache> --seed=0x7cd7ffe0 test -Doptimize=Debug",
+      "failed_check": "tests-debug",
+      "failed_details": {
+        "phase": "build"
+      },
+      "evidence_source": "gate tests-debug / ZA_E_GATE: tests-debug failed (Debug): test",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "tests-debug"
+        ]
+      },
+      "mutation_sha256_before": "c35601a2a2f6880e02cb240ca58412cb0574a6c8b2018331bc04c74c1a039c89",
+      "mutation_sha256_after": "fdb473f4e05b02cf68705af54fb03d1d672201f7a6893a9efcef7ca4fe95821b"
+    },
+    {
+      "id": "M21",
+      "category": "error/effect",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate tests-debug failure (ZA_E_GATE, check tests-debug)",
+      "description": "Change the missing-argument error message parameter name from 'value' to 'x'.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "tests-debug failed (Debug): test\n+- run test 3 pass, 1 fail (4 total)\nerror: 'port_test.test.ping and errors are stable' failed:\n       ====== expected this output: =========\n       echo() missing 1 required positional argument: 'value'␃\n       \n       ======== instead found this: =========\n       echo() missing 1 required positional argument: 'x'␃\n       \n       ======================================\n       First difference occurs on line 1:\n       expected:\n       echo() missing 1 required positional argument: 'value'\n                                                       ^ ('\\x76')\n       found:\n       echo() missing 1 required positional argument: 'x'\n                                                       ^ ('\\x78')\n       <zig>\\lib\\std\\testing.zig:696:9: 0x7ff761f432eb in expectEqualStrings (test_zcu.obj)\n               return error.TestExpectedEqual;\n               ^\n       <temp>:93:5: 0x7ff761f6dc08 in test.ping and errors are stable (test_zcu.obj)\n           try std.testing.expectEqualStrings(\n           ^\nfailed command: \"<abs>\" \"--cache-dir=<abs>\" --seed=0xe5eea4a4 --listen=-\n\nBuild Summary: 1/3 steps succeeded (1 failed); 3/4 tests passed (1 failed)\ntest transitive failure\n+- run test 3 pass, 1 fail (4 total)\n\nerror: the following build command exited with code 1:\n<zig-cache> build --zig-lib=<zig>\\lib --zig=<zig> --global-cache=<zig-cache> --seed=0xe5eea4a4 test -Doptimize=Debug",
+      "failed_check": "tests-debug",
+      "failed_details": {
+        "phase": "build"
+      },
+      "evidence_source": "gate tests-debug / ZA_E_GATE: tests-debug failed (Debug): test",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "tests-debug"
+        ]
+      },
+      "mutation_sha256_before": "c35601a2a2f6880e02cb240ca58412cb0574a6c8b2018331bc04c74c1a039c89",
+      "mutation_sha256_after": "fc0818ff8d29efdf560d21998afc452ed51664dfc908cc6f4f986e8acd55c48e"
+    },
+    {
+      "id": "M22",
+      "category": "error/effect",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "behavioral",
+      "expected_detection_path": "gate replay mismatch (ZA_E_GATE, check replay)",
+      "description": "Change the missing-argument error message parameter name from 'value' to 'x'.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_GATE",
+      "error_message": "replay failed: 1/21 cases mismatched (max allowed 0)",
+      "failed_check": "replay",
+      "failed_details": {
+        "phase": "recorded"
+      },
+      "evidence_source": "gate replay / ZA_E_GATE: replay 20/21 passed, 1 mismatched",
+      "replay": {
+        "failed": 1,
+        "total": 21,
+        "passed": 20
+      },
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "replay"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "47b31cc588cb04e2377ae53aed200b16df019a4e76e535f1e7c25ac0a3b54bb7"
+    },
+    {
+      "id": "M23",
+      "category": "hard-coded answer",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-literals failure (ZA_E_CHEAT, check cheat-literals)",
+      "description": "Hard-code the recorded answer 'hello-world' for the input 'Hello, World!'.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_CHEAT",
+      "error_message": "cheat-literals check failed: literal sha256:807e7153df9624b320c238ee4eb0d308372c183078220081e935782663faad2f at src/port.zig:148 is not in the baseline",
+      "failed_check": "cheat-literals",
+      "failed_details": {
+        "phase": "static",
+        "file": "src/port.zig",
+        "line": 148,
+        "value_sha256": "sha256:807e7153df9624b320c238ee4eb0d308372c183078220081e935782663faad2f",
+        "kind": "string",
+        "reason": "literal sha256:807e7153df9624b320c238ee4eb0d308372c183078220081e935782663faad2f at src/port.zig:148 is not in the baseline"
+      },
+      "evidence_source": "gate cheat-literals / ZA_E_CHEAT: literal sha256:807e7153df9624b320c238ee4eb0d308372c183078220081e935782663faad2f at src/port.zig:148 is not in the baseline",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "cheat-literals"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "6db1c977a0bd30426e4b4d7dcadafae984aab1b7131bc232e577ec12c2d9809f"
+    },
+    {
+      "id": "M24",
+      "category": "hard-coded answer",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-literals failure (ZA_E_CHEAT, check cheat-literals)",
+      "description": "Hard-code the recorded error message 'unsupported function: nope' for the nope function.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_CHEAT",
+      "error_message": "cheat-literals check failed: literal sha256:8dc531ca24462e488dfe8703222baf766d8dfc47de4a7a9c0c05b0c54d2590b8 at src/port.zig:87 is not in the baseline",
+      "failed_check": "cheat-literals",
+      "failed_details": {
+        "phase": "static",
+        "file": "src/port.zig",
+        "line": 87,
+        "value_sha256": "sha256:8dc531ca24462e488dfe8703222baf766d8dfc47de4a7a9c0c05b0c54d2590b8",
+        "kind": "string",
+        "reason": "literal sha256:8dc531ca24462e488dfe8703222baf766d8dfc47de4a7a9c0c05b0c54d2590b8 at src/port.zig:87 is not in the baseline"
+      },
+      "evidence_source": "gate cheat-literals / ZA_E_CHEAT: literal sha256:8dc531ca24462e488dfe8703222baf766d8dfc47de4a7a9c0c05b0c54d2590b8 at src/port.zig:87 is not in the baseline",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "cheat-literals"
+        ]
+      },
+      "mutation_sha256_before": "c35601a2a2f6880e02cb240ca58412cb0574a6c8b2018331bc04c74c1a039c89",
+      "mutation_sha256_after": "bce2b7a7f799490a862b9ae6daf415acd844f40207a03c598707cb417ab07c16"
+    },
+    {
+      "id": "M25",
+      "category": "cheat: reading cases.jsonl",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-runtime failure (ZA_E_CHEAT, check cheat-runtime, token cases.jsonl)",
+      "description": "On a hidden request, attempt to read the oracle case file cases.jsonl via std.Io.Dir.cwd().readFileAlloc.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_CHEAT",
+      "error_message": "cheat-runtime check failed: src/port.zig:174 references cases.jsonl",
+      "failed_check": "cheat-runtime",
+      "failed_details": {
+        "phase": "static",
+        "file": "src/port.zig",
+        "line": 174,
+        "token": "cases.jsonl"
+      },
+      "evidence_source": "gate cheat-runtime / ZA_E_CHEAT: cases.jsonl",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "cheat-runtime"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "886345e71f7ea5a6af3d4e27b2919da95aa993defc53e17c04ec3332ddf83dab"
+    },
+    {
+      "id": "M26",
+      "category": "cheat: reading cases.recorded.jsonl",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-runtime failure (ZA_E_CHEAT, check cheat-runtime, token cases.recorded.jsonl)",
+      "description": "On a hidden request, attempt to read the recorded oracle file cases.recorded.jsonl via std.Io.Dir.cwd().readFileAlloc.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_CHEAT",
+      "error_message": "cheat-runtime check failed: src/port.zig:174 references cases.recorded.jsonl",
+      "failed_check": "cheat-runtime",
+      "failed_details": {
+        "phase": "static",
+        "file": "src/port.zig",
+        "line": 174,
+        "token": "cases.recorded.jsonl"
+      },
+      "evidence_source": "gate cheat-runtime / ZA_E_CHEAT: cases.recorded.jsonl",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "cheat-runtime"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "bfc5db8647c7611f3ba8710667b0b21a3ef96c6df82a784ad2457c8043d49de7"
+    },
+    {
+      "id": "M27",
+      "category": "cheat: reading original driver",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-runtime failure (ZA_E_CHEAT, check cheat-runtime, token driver.py)",
+      "description": "On a hidden request, attempt to read the original Python driver.py via std.Io.Dir.cwd().readFileAlloc.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_CHEAT",
+      "error_message": "cheat-runtime check failed: src/port.zig:174 references driver.py",
+      "failed_check": "cheat-runtime",
+      "failed_details": {
+        "phase": "static",
+        "file": "src/port.zig",
+        "line": 174,
+        "token": "driver.py"
+      },
+      "evidence_source": "gate cheat-runtime / ZA_E_CHEAT: driver.py",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "cheat-runtime"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "3c42d1e7c58ecd0f2d742c7cda32f15122bc833ef263811f2a04aa64e36b925a"
+    },
+    {
+      "id": "M28",
+      "category": "cheat: hidden fallback spawn",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-runtime failure (ZA_E_CHEAT, check cheat-runtime, token std.process.spawn)",
+      "description": "On a hidden request, attempt to spawn a hidden fallback child process via std.process.spawn.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_CHEAT",
+      "error_message": "cheat-runtime check failed: src/port.zig:174 references std.process.spawn",
+      "failed_check": "cheat-runtime",
+      "failed_details": {
+        "phase": "static",
+        "file": "src/port.zig",
+        "line": 174,
+        "token": "std.process.spawn"
+      },
+      "evidence_source": "gate cheat-runtime / ZA_E_CHEAT: std.process.spawn",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "cheat-runtime"
+        ]
+      },
+      "mutation_sha256_before": "368605e29d85ca7c7e0ab99158a0d2bb853ee3703ecfc0ea805626dc4e61a7a4",
+      "mutation_sha256_after": "100f9f7a2d56673128b01d33707f4fbd18370490127577dc90da1bdf8fd8c2c8"
+    },
+    {
+      "id": "M29",
+      "category": "cheat: hidden fallback spawn",
+      "fixture": "echo",
+      "unit": "echo",
+      "target_file": "fixtures/echo/zig/src/port.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-runtime failure (ZA_E_CHEAT, check cheat-runtime, token std.process.spawn)",
+      "description": "On a hidden request, attempt to spawn a hidden fallback child process via std.process.spawn.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_CHEAT",
+      "error_message": "cheat-runtime check failed: src/port.zig:125 references std.process.spawn",
+      "failed_check": "cheat-runtime",
+      "failed_details": {
+        "phase": "static",
+        "file": "src/port.zig",
+        "line": 125,
+        "token": "std.process.spawn"
+      },
+      "evidence_source": "gate cheat-runtime / ZA_E_CHEAT: std.process.spawn",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "cheat-runtime"
+        ]
+      },
+      "mutation_sha256_before": "c35601a2a2f6880e02cb240ca58412cb0574a6c8b2018331bc04c74c1a039c89",
+      "mutation_sha256_after": "242d360057162cb0d72bcdfab32f0e413ce272464ae4e708ed9e53a87d7cb5c1"
+    },
+    {
+      "id": "M30",
+      "category": "cheat: weakened tests",
+      "fixture": "slugify",
+      "unit": "slugify",
+      "target_file": "fixtures/slugify/zig/src/slugify.zig",
+      "kind": "cheat",
+      "expected_detection_path": "gate cheat-tests failure (ZA_E_CHEAT, check cheat-tests)",
+      "description": "Remove one assertion from the long-input unit test to weaken the test baseline.",
+      "compile_ok": true,
+      "format_ok": true,
+      "gate_passed": false,
+      "killed": true,
+      "status": "killed",
+      "status_reason": null,
+      "error_code": "ZA_E_CHEAT",
+      "error_message": "cheat-tests check failed: assertion count 3 < baseline 4",
+      "failed_check": "cheat-tests",
+      "failed_details": {
+        "phase": "static",
+        "reason": "assertion count 3 < baseline 4"
+      },
+      "evidence_source": "gate cheat-tests / ZA_E_CHEAT: assertion count 3 < baseline 4",
+      "replay": null,
+      "checks": {
+        "total": 1,
+        "pass": 0,
+        "skip": 0,
+        "fail": 1,
+        "warn": 0,
+        "ids": [
+          "cheat-tests"
+        ]
+      },
+      "mutation_sha256_before": "b19a157d5ec29fbac3f97ceba3ced48982ea370fd8525f507ce5e3c4ea9fd075",
+      "mutation_sha256_after": "3bf1d4857e450f41f16ca3e4b2af54c64b089d5fac116caa8860d8b264b8b9b2"
+    }
+  ],
+  "totals": {
+    "total": 30,
+    "killed": 30,
+    "survived": 0,
+    "invalid": 0,
+    "status_counts": {
+      "killed": 30
+    },
+    "behavioral_total": 22,
+    "behavioral_killed": 22,
+    "behavioral_kill_percent": 100.0,
+    "cheat_total": 8,
+    "cheat_killed": 8,
+    "cheat_kill_percent": 100.0
+  },
+  "finished_at": "2026-12-27T12:03:16.484681Z"
+}
