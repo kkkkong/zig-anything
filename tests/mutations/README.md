@@ -57,7 +57,7 @@ Before writing the report, string values are redacted recursively:
 - temporary paths and the harness-created cache child become `<temp>`;
 - Zig global/local cache paths become `<zig-cache>`;
 - Zig toolchain paths become `<zig>`;
-- Windows user paths and bare usernames become `<user>`;
+- Windows user paths, including usernames containing spaces, and bare usernames become `<user>`;
 - other absolute drive paths become `<abs>`.
 
 The report metadata uses placeholders/relative paths, so `last_run.json` does

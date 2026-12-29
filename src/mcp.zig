@@ -3,6 +3,7 @@ const tool = @import("tool.zig");
 const tools = @import("tools.zig");
 const zig_api = @import("zig_api.zig");
 const version = @import("version.zig");
+const secret_redact = @import("secret_redact.zig");
 
 /// MCP stdio transport limits. Oversized lines are discarded through the
 /// newline and receive one JSON-RPC error; deeper JSON is rejected before
@@ -428,10 +429,18 @@ pub const Server = struct {
         id_value: std.json.Value,
         failure: tool.Failure,
     ) !void {
+        // Defense in depth: redact the error surfaces again right before they
+        // are serialized. Tool success data is never rewritten here.
+        const message = try secret_redact.redact(arena, failure.message);
+        const hint: ?[]const u8 = if (failure.hint) |raw_hint|
+            try secret_redact.redact(arena, raw_hint)
+        else
+            null;
+
         var error_obj = tool.object();
         try tool.putString(&error_obj, arena, "code", failure.code);
-        try tool.putString(&error_obj, arena, "message", failure.message);
-        if (failure.hint) |hint| try tool.putString(&error_obj, arena, "hint", hint);
+        try tool.putString(&error_obj, arena, "message", message);
+        if (hint) |value| try tool.putString(&error_obj, arena, "hint", value);
         try tool.putBool(&error_obj, arena, "retryable", failure.retryable);
         try tool.put(&error_obj, arena, "details", tool.object());
 
@@ -443,7 +452,7 @@ pub const Server = struct {
         try tool.put(&envelope, arena, "next", tool.array(arena));
         try tool.put(&envelope, arena, "artifacts", tool.array(arena));
 
-        const content_text = try std.fmt.allocPrint(arena, "error: {s}: {s}", .{ failure.code, failure.message });
+        const content_text = try std.fmt.allocPrint(arena, "error: {s}: {s}", .{ failure.code, message });
 
         var content = tool.array(arena);
         var text = tool.object();
@@ -1040,4 +1049,86 @@ test "lone CR at EOF is content and counts toward the line limit" {
         .line => |line| try std.testing.expectEqualStrings("abcdefg\r", line),
         else => return error.TestUnexpectedResult,
     }
+}
+
+test "tool failure envelopes redact message, hint, and text content" {
+    var harness: TestHarness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+
+    try harness.server.sendToolFailure(
+        &out.writer,
+        arena,
+        tool.integer(9),
+        .{
+            .code = "ZA_E_ABORT",
+            .message = "driver failed: password=hunter2 token ghp_ABCDEFGHIJKLMNOPQRST",
+            .hint = "case hdr Authorization: Bearer abcdefgh1234",
+            .retryable = false,
+        },
+    );
+
+    const response = out.written();
+    try std.testing.expect(std.mem.indexOf(u8, response, "\"isError\":true") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "\"code\":\"ZA_E_ABORT\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "hunter2") == null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "ghp_ABCDEFGHIJKLMNOPQRST") == null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "abcdefgh1234") == null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "password=[REDACTED:credential]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "[REDACTED:github_token]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "Bearer [REDACTED:bearer_token]") != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        response,
+        "\"text\":\"error: ZA_E_ABORT: driver failed: password=[REDACTED:credential]",
+    ) != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        response,
+        "\"hint\":\"case hdr Authorization: Bearer [REDACTED:bearer_token]\"",
+    ) != null);
+}
+
+test "tool success envelopes leave structured data and summary untouched" {
+    var harness: TestHarness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+
+    var data = tool.object();
+    try tool.putString(
+        &data,
+        arena,
+        "sample",
+        "password=hunter2 token ghp_ABCDEFGHIJKLMNOPQRST",
+    );
+    try harness.server.sendToolSuccess(
+        &out.writer,
+        arena,
+        tool.integer(10),
+        .{
+            .summary = "ok Bearer abcdefgh1234",
+            .data = data,
+        },
+    );
+
+    const response = out.written();
+    try std.testing.expect(std.mem.indexOf(u8, response, "\"ok\":true") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "password=hunter2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "ghp_ABCDEFGHIJKLMNOPQRST") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "Bearer abcdefgh1234") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "[REDACTED:") == null);
 }

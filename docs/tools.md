@@ -51,6 +51,9 @@ schema change cannot land undocumented.
   regenerated and are not backed up.
 - Tool results and error messages use workspace-relative paths where possible;
   absolute workspace and interpreter paths are redacted from `record` errors.
+  Recognized secrets in runner failure messages/stderr tails and in MCP error
+  envelopes are replaced with placeholders (section 1.8); successful data is
+  not rewritten.
 
 ### 1.3 Result envelope
 
@@ -176,6 +179,66 @@ MCP stdio is newline-delimited JSON-RPC 2.0. The server enforces:
   Output remains one JSON-RPC object per line, and per-line input memory is
   bounded by the 4 MiB line and 128-level depth limits.
 
+### 1.8 Secret redaction in runner and tool errors
+
+Wave 14 adds a shared byte-oriented, O(input), idempotent, OOM-safe redactor
+(`src/secret_redact.zig`; stdlib only; safe on NUL/invalid UTF-8). It is
+pattern-based, not entropy-based.
+
+Where it applies:
+
+- **Runner failures:** `buildOutcome` in `src/runner_failure.zig` redacts both
+  the failure `message` and `stderr_tail` before composing the diagnostic,
+  covering `record`, `diff`, `bench`, `fuzz`, and `gate` runner errors. The
+  `stderr (last N of M bytes):` header keeps the original captured byte counts.
+  `record` still applies workspace/interpreter path redaction first
+  (`<root>`, `<interpreter>`), then secret redaction; error codes and envelope
+  shape are unchanged.
+- **MCP tool failures:** `sendToolFailure` redacts the error `message`, `hint`,
+  and the text `content` built from them before serializing the `isError: true`
+  result. Successful tool `structuredContent`/text summaries are untouched.
+- **Gate failure evidence at rest:** `writeFailureEvidence` in
+  `src/gate_tool.zig` applies path/ANSI/volatile-line sanitization and then
+  secret redaction to `error.message`, root-path sanitization and then secret
+  redaction to `error.hint`, and secret redaction to failure check detail text
+  (`file`, `token`, `test`, `kind`, `reason`) before writing
+  `evidence/gate.json`; detail text does not get path/ANSI sanitization.
+  Sanitization failure skips the write instead of falling back to raw text.
+  `report` bundles that embed gate evidence inherit the redacted document.
+- **CLI failures:** `printOutcome` in `src/main.zig` redacts failure `message`
+  and `hint` before printing CLI `doctor`/`zig-api` JSON.
+- **Not applied to:** recorded case inputs/outputs, successful gate evidence
+  fields, `analyze` results, successful tool data, arbitrary log/audit
+  surfaces, or general report/case files. Case input/output secret scanning and
+  redaction reports remain unimplemented. The standalone fixture runner under
+  `fixtures/slugify/runner` is a separate harness CLI; its own diff/bench
+  diagnostics are outside MCP server error-redaction scope (see
+  [`threat-model.md`](threat-model.md)).
+
+Patterns and exact placeholders:
+
+| Kind | Pattern | Placeholder |
+|---|---|---|
+| AWS access key ID | Token-boundary `AKIA` + 16 `[A-Z0-9]` (end boundary required) | `[REDACTED:aws_access_key_id]` |
+| GitHub token | Token-boundary `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 20+ `[A-Za-z0-9_]`, or `github_pat_` + 20+ | `[REDACTED:github_token]` |
+| API key | Token-boundary `sk-` + 20+ `[A-Za-z0-9_-]` | `[REDACTED:api_key]` |
+| Slack token | Token-boundary `xox[baprs]-` + 10+ `[A-Za-z0-9-]` | `[REDACTED:slack_token]` |
+| JWT | Token-boundary `eyJ` token with 3 dot-separated non-empty base64url segments (min lengths 6/2/2); trailing sentence periods (one or more `.`) are punctuation and excluded from the token, while a 4th non-empty segment still rejects the match | `[REDACTED:jwt]` |
+| PEM private key | `-----BEGIN <optional words> PRIVATE KEY-----` through the matching `-----END <words> PRIVATE KEY-----` inclusive, or EOF if unterminated. Also recognized immediately after a credential assignment (`password=-----BEGIN...`, `secret: -----BEGIN...`) or after `Bearer `; the whole block becomes one placeholder with no raw header/body/END left | `[REDACTED:private_key]` |
+| Bearer token | Case-insensitive `Bearer ` + 8+ `[A-Za-z0-9._~+/=-]`; the matched prefix (for example `Bearer `) is kept. If the bytes after `Bearer ` start a private-key PEM block, the whole PEM block is redacted with `[REDACTED:private_key]` instead | `[REDACTED:bearer_token]` |
+| Credential assignment | Case-insensitive sensitive key token: exact `password`, `passwd`, `secret`, `api_key`, `apikey`, `access_token`, `auth_token`, `client_secret`, `secret_access_key`, `access_key`, `secret_key`, `access_key_id`, or an env/header-style token ending in `_<key>`/`-<key>` (for example `DB_PASSWORD`, `MY_API_KEY`, `AWS_SECRET_ACCESS_KEY`, `X-API-KEY`, `--password`). Then optional spaces, `=` or `:`, optional spaces, then a quoted value (backslash-escaped `\\`, `\"`, `\'` honored while finding the closing quote) or non-whitespace token (>= 4 bytes); key/separator/quotes are kept | `[REDACTED:credential]` |
+
+Credential redaction does not replace short unquoted values (< 4 bytes),
+`true`/`false`/`null`, `ZA_E_*` codes, the bare word `sha256`, or values
+explicitly prefixed `sha256:`/`sha256-`. It does **not** exempt arbitrary hex
+strings or filename-like values under a sensitive key: `password=<32+ hex>` and
+`password=mysecret.json` are redacted. Non-sensitive bare tokens such as
+`cases.jsonl`, `token=cases.jsonl`, `ZA_E_TIMEOUT`, and standalone
+`sha256:<64hex>` values remain unchanged. If a credential value also matches a
+more specific pattern (for example `api_key=sk-...` or a PEM block), the
+specific placeholder is used. Remaining limitations are listed in
+[`threat-model.md`](threat-model.md#5-secret-redaction-implemented-in-wave-14).
+
 ---
 
 ## 2. Catalog
@@ -242,26 +305,34 @@ Input:
 }
 ```
 
-Result `data`:
+Result `data` in the v0.1 scaffold (actual shape; run `doctor .` to see your
+machine's values):
 
 ```json
 {
-  "zig": { "path": "C:/zig/zig.exe", "version": "0.17.1", "ok": true },
-  "runtimes": [
-    { "name": "python", "version": "3.11.9", "path": "…", "ok": true },
-    { "name": "node", "version": "26.12.1", "path": "…", "ok": true }
-  ],
-  "sandbox": { "tier": "best-effort", "network": false, "limits": true, "note": "Windows Job Objects; container recommended for untrusted repos." },
-  "workspace": { "trusted": false, "lock": null, "writable": true },
-  "ok": true
+  "healthy": true,
+  "server": { "name": "zig-anything", "version": "0.1.0", "protocol": "2025-06-18", "build_zig": "0.17.1" },
+  "zig": { "found": true, "version": "0.17.1", "required": "0.17.1", "ok": true, "executable": "C:\\zig\\zig.exe", "std_dir": "C:\\zig\\lib\\std", "deep": false },
+  "platform": { "os": "windows", "arch": "x86_64", "pointer_bits": 64 },
+  "workspace": { "root": ".", "exists": true, "trusted": false, "note": "scaffold only: trust is not implemented; exec tools are not trust-gated" },
+  "sandbox": { "tier": "off", "network": false, "note": "scaffold only: sandbox, network policy, and resource limits are not enforced" },
+  "mcp": { "protocol": "2025-06-18", "tools": 12 },
+  "zig_ok": true,
+  "status": "ok"
 }
 ```
 
-Read-only. No code from the repository is executed (except `deep`, which compiles
-a generated empty artifact, not repo code).
+Read-only. No code from the repository is executed.
 
-**Scaffold note.** v0.1 echoes `deep` but does not compile the probe yet; it runs
-`zig version` and `zig env` and reports the installed stdlib.
+**Actual vs target.** v0.1 always reports `sandbox.tier: "off"`,
+`workspace.trusted: false`, and the scaffold-only notes shown above. It does
+not create or read a trust store, scrub the environment, enforce network
+policy, or apply resource limits; `sandbox.network: false` is the target
+default value in the schema, not an enforced network restriction. The target
+design may report a real `best-effort`/sandbox tier and trusted workspace state
+(including lock/writable fields); those are not implemented yet. v0.1 echoes
+`deep` but does not compile the probe; it runs `zig version`/`zig env` and
+reports the installed stdlib. See [`threat-model.md`](threat-model.md).
 
 ---
 
@@ -573,7 +644,8 @@ rejected before generation and returns `ZA_E_USAGE` with a hint instead of
 `ZA_E_INTERNAL`. Existing recorded cases and
 sidecars are backed up to `<file>.bak` before overwrite. `data.cases` and error
 messages use workspace-relative paths; absolute workspace/interpreter paths are
-redacted from runner errors.
+redacted from runner errors, and recognized secrets in runner failure
+messages/stderr tails are replaced with placeholders (section 1.8).
 
 Coverage uses real Python trace counts: `lines` is executed/executable source
 lines from `.cover` annotations, `functions` is hit/total `def`/`async def`
@@ -621,7 +693,12 @@ Result `data`:
 Behavior:
 
 - Runs every case twice. Unstable cases are quarantined, not silently accepted.
-- Applies secret scanning and redaction; reports every redaction.
+- **Target design (not implemented):** scan case inputs/outputs for secrets,
+  redact them, and report every redaction. **Actual v0.1:** recorded case
+  values are written as observed (no secret scanning or redaction of case
+  data, no redaction report). Wave 14 adds pattern redaction to runner failure
+  messages/stderr tails, MCP error envelopes, gate failure evidence, and CLI
+  `doctor`/`zig-api` failures (section 1.8).
 - Writes `recorded-from.json`, `noise.json`, and `index.json`. The cases lock is
   a separate, explicit `lock` call; recording never refreshes it.
 - `test_command` calls are tagged `provenance: "test"` and deduplicated.
@@ -875,7 +952,8 @@ Behavior:
 - Reports the first divergence path with a small text context.
 - `redact` replaces values with types, lengths, hashes, and shapes.
 - On a port crash, returns `ZA_E_ABORT` with the last case, signal/exit, and
-  stderr tail.
+  stderr tail. Failure messages and stderr tails are secret-pattern redacted
+  per section 1.8; the error code and stderr byte-count header are unchanged.
 
 `next` on pass: `fuzz`, then `bench`. On failure: `fix_mismatch` prompt or
 `diff --only`.

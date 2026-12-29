@@ -241,11 +241,19 @@ function runLoneCrEofSmoke() {
     smokeChild.on("error", (error) => {
       finish(new Error(`lone CR EOF smoke spawn error: ${error.message}`));
     });
-    smokeChild.on("exit", (code, signal) => {
-      if (finished) return;
-      if (code !== 0) {
+    let childClosed = false;
+    let childExitCode = null;
+    let childExitSignal = null;
+    let rlClosed = false;
+    let verified = false;
+    const verifyAfterClose = () => {
+      if (finished || verified || !childClosed || !rlClosed) return;
+      verified = true;
+      if (childExitCode !== 0) {
         finish(
-          new Error(`lone CR EOF smoke exit code=${code} signal=${signal}\n${smokeStderr}`),
+          new Error(
+            `lone CR EOF smoke exit code=${childExitCode} signal=${childExitSignal}\n${smokeStderr}`,
+          ),
         );
         return;
       }
@@ -264,6 +272,16 @@ function runLoneCrEofSmoke() {
         return;
       }
       finish(null);
+    };
+    smokeRl.on("close", () => {
+      rlClosed = true;
+      verifyAfterClose();
+    });
+    smokeChild.on("close", (code, signal) => {
+      childClosed = true;
+      childExitCode = code;
+      childExitSignal = signal;
+      verifyAfterClose();
     });
     smokeChild.stdin.write(
       '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"protocol-smoke","version":"0"}}}\n',

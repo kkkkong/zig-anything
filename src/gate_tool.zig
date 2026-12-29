@@ -17,6 +17,7 @@ const atomic_write = @import("atomic_write.zig");
 const zig_env = @import("zig_env.zig");
 const runner_core = @import("runner_core");
 const runner_failure = @import("runner_failure.zig");
+const secret_redact = @import("secret_redact.zig");
 
 const diff = runner_core.diff;
 const hash = runner_core.hash;
@@ -1348,25 +1349,30 @@ fn writeFailureEvidence(
             state.failed_phase orelse "gate",
         );
         if (state.failed_file) |file| {
-            try tool.putString(&details, ctx.arena, "file", file);
+            const safe_file = try secret_redact.redact(ctx.arena, file);
+            try tool.putString(&details, ctx.arena, "file", safe_file);
         }
         if (state.failed_line > 0) {
             try tool.putInt(&details, ctx.arena, "line", @intCast(state.failed_line));
         }
         if (state.failed_token) |token| {
-            try tool.putString(&details, ctx.arena, "token", token);
+            const safe_token = try secret_redact.redact(ctx.arena, token);
+            try tool.putString(&details, ctx.arena, "token", safe_token);
         }
         if (state.failed_test) |test_name| {
-            try tool.putString(&details, ctx.arena, "test", test_name);
+            const safe_test = try secret_redact.redact(ctx.arena, test_name);
+            try tool.putString(&details, ctx.arena, "test", safe_test);
         }
         if (state.failed_value_sha256) |value| {
             try tool.putString(&details, ctx.arena, "value_sha256", value);
         }
         if (state.failed_kind) |kind| {
-            try tool.putString(&details, ctx.arena, "kind", kind);
+            const safe_kind = try secret_redact.redact(ctx.arena, kind);
+            try tool.putString(&details, ctx.arena, "kind", safe_kind);
         }
         if (state.failed_reason) |reason| {
-            try tool.putString(&details, ctx.arena, "reason", reason);
+            const safe_reason = try secret_redact.redact(ctx.arena, reason);
+            try tool.putString(&details, ctx.arena, "reason", safe_reason);
         }
         try tool.put(&check, ctx.arena, "details", details);
         try tool.append(&checks, check);
@@ -1384,17 +1390,38 @@ fn writeFailureEvidence(
         std.mem.eql(u8, failure.code, "ZA_E_STALE"),
     );
 
-    const safe_message = sanitizeEvidence(ctx.arena, failure.message, state) catch failure.message;
+    // Failure evidence is persisted and can be embedded in report bundles, so
+    // it must be redacted at rest too (not only in the MCP error envelope).
+    // Never fall back to raw text on sanitization failure.
+    const safe_message = try sanitizeEvidenceRedacted(ctx.arena, failure.message, state);
     var error_object = tool.object();
     try tool.putString(&error_object, ctx.arena, "code", failure.code);
     try tool.putString(&error_object, ctx.arena, "message", safe_message);
     if (failure.hint) |hint| {
-        const safe_hint = sanitizeRoot(ctx.arena, hint, state.root) catch hint;
+        const safe_hint = try sanitizeRootRedacted(ctx.arena, hint, state.root);
         try tool.putString(&error_object, ctx.arena, "hint", safe_hint);
     }
     try tool.put(&evidence, ctx.arena, "error", error_object);
 
     try writeEvidenceFile(ctx, evidence, evidence_path);
+}
+
+fn sanitizeEvidenceRedacted(
+    allocator: std.mem.Allocator,
+    text: []const u8,
+    state: *const GateState,
+) ![]const u8 {
+    const sanitized = try sanitizeEvidence(allocator, text, state);
+    return try secret_redact.redact(allocator, sanitized);
+}
+
+fn sanitizeRootRedacted(
+    allocator: std.mem.Allocator,
+    text: []const u8,
+    root: ?[]const u8,
+) ![]const u8 {
+    const sanitized = try sanitizeRoot(allocator, text, root);
+    return try secret_redact.redact(allocator, sanitized);
 }
 
 const Replacement = struct {
@@ -1761,6 +1788,77 @@ test "cheat failure evidence carries file, line, token, and reason" {
     );
     try std.testing.expectEqualStrings("string", details.get("kind").?.string);
     try std.testing.expectEqualStrings("reads the oracle", details.get("reason").?.string);
+}
+
+test "failure evidence redacts secrets in message, hint, and check details" {
+    var harness: TestHarness = undefined;
+    try harness.init();
+    defer harness.deinit();
+    var ctx = harness.context();
+
+    var state: GateState = .{
+        .unit = "slugify",
+        .root = "C:\\repo",
+        .build_path = "C:\\repo\\fixtures\\slugify\\zig",
+    };
+    markFailure(&state, "build-debug", "build");
+    state.failed_file = "src/port.zig";
+    state.failed_token = "password=hunter2leak";
+    state.failed_test = "test password=hunter2leak";
+    state.failed_kind = "string";
+    state.failed_reason = "build said token ghp_ABCDEFGHIJKLMNOPQRST";
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const evidence_path = try std.fs.path.join(std.testing.allocator, &.{
+        ".zig-cache/tmp",
+        tmp.sub_path[0..],
+        "gate-secret.json",
+    });
+    defer std.testing.allocator.free(evidence_path);
+
+    const failure: tool.Failure = .{
+        .code = "ZA_E_GATE",
+        .message = "build-debug failed (Debug): error: C:\\repo\\fixtures\\slugify\\zig\\src\\port.zig:3 password=hunter2leak\n" ++
+            "password=-----BEGIN RSA PRIVATE KEY-----\nFAKEPEMBODY\n-----END RSA PRIVATE KEY-----\n" ++
+            "secret=mysecret.json",
+        .hint = "case password=hunter2leak",
+        .retryable = false,
+    };
+    try writeFailureEvidence(&ctx, &state, failure, evidence_path);
+
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(
+        ctx.io,
+        evidence_path,
+        ctx.arena,
+        .limited(64 * 1024),
+    );
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "hunter2leak") == null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "FAKEPEMBODY") == null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "BEGIN RSA PRIVATE KEY") == null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "END RSA PRIVATE KEY") == null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "ghp_ABCDEFGHIJKLMNOPQRST") == null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "mysecret.json") == null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "[REDACTED:credential]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "[REDACTED:private_key]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "[REDACTED:github_token]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "<build>") != null);
+
+    const evidence = try std.json.parseFromSliceLeaky(
+        std.json.Value,
+        ctx.arena,
+        bytes,
+        .{ .allocate = .alloc_always },
+    );
+    const error_obj = evidence.object.get("error").?.object;
+    try std.testing.expect(std.mem.indexOf(u8, error_obj.get("message").?.string, "hunter2leak") == null);
+    try std.testing.expect(std.mem.indexOf(u8, error_obj.get("hint").?.string, "hunter2leak") == null);
+    const details = evidence.object.get("checks").?.array.items[0].object.get("details").?.object;
+    try std.testing.expectEqualStrings("src/port.zig", details.get("file").?.string);
+    try std.testing.expectEqualStrings("string", details.get("kind").?.string);
+    try std.testing.expect(std.mem.indexOf(u8, details.get("token").?.string, "hunter2leak") == null);
+    try std.testing.expect(std.mem.indexOf(u8, details.get("test").?.string, "hunter2leak") == null);
+    try std.testing.expect(std.mem.indexOf(u8, details.get("reason").?.string, "ghp_ABCDEFGHIJKLMNOPQRST") == null);
 }
 
 test "build evidence drops volatile wrapper lines and toolchain paths" {

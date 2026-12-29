@@ -11,6 +11,9 @@ It:
 - copies the checkout without `.zig-cache`, `zig-out`, `.git`, or `artifacts`
 - runs `zig build test` in Debug and ReleaseSafe
 - runs `zig build protocol-fuzz` (400 deterministic transport probes)
+- runs `zig build security-test` (real-binary MCP checks for runner/error secret
+  redaction across all eight synthetic secret kinds, `doctor` sandbox/trust
+  honesty, and malicious README prompt-injection sanity; temp workspaces only)
 - runs `zig build fixture-test -Dallow-hang-test=true`
 - gates the committed `slugify`, `echo`, and `echo-bool` fixtures (19 checks each)
 - copies `gate.json`, `cases.recorded.jsonl`, and kept fuzz cases to `$ARTIFACTS`

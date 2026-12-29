@@ -762,16 +762,20 @@ def redact_text(
         for variant in sorted(cache_variants, key=len, reverse=True):
             text = re.sub(re.escape(variant) + path_tail, "<temp>", text, flags=re.IGNORECASE)
     text = re.sub(
-        r"(?i)[A-Z]:[\\/]Users[\\/][^\\/\s:\"']+[\\/]AppData[\\/]Local[\\/]Temp(?:[\\/]" + path_tail + r")?",
+        r"(?i)[A-Z]:[\\/]Users[\\/][^\\/\r\n:\"']+[\\/]AppData[\\/]Local[\\/]Temp(?:[\\/]" + path_tail + r")?",
         "<temp>",
         text,
     )
     text = re.sub(
-        r"(?i)[A-Z]:[\\/]Users[\\/][^\\/\s:\"']+[\\/]AppData[\\/]Local[\\/]zig(?:[\\/]" + path_tail + r")?",
+        r"(?i)[A-Z]:[\\/]Users[\\/][^\\/\r\n:\"']+[\\/]AppData[\\/]Local[\\/]zig(?:[\\/]" + path_tail + r")?",
         "<zig-cache>",
         text,
     )
-    text = re.sub(r"(?i)[A-Z]:[\\/]Users[\\/]" + path_tail, "<user>", text)
+    text = re.sub(
+        r"(?i)[A-Z]:[\\/]Users[\\/][^\\/\r\n:\"']+(?:[\\/]" + path_tail + r")?",
+        "<user>",
+        text,
+    )
     text = re.sub(r"(?i)[A-Z]:[\\/]Zig(?:[\\/]" + path_tail + r")?", "<zig>", text)
     text = re.sub(r"(?i)\b[A-Z]:[\\/]" + path_tail, "<abs>", text)
     for name in sorted(bare_usernames, key=len, reverse=True):

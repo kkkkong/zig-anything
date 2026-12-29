@@ -366,11 +366,47 @@ Run the fuzzer on the bridge itself:
 
 ### 4.8 Security tests
 
-- Malicious repo fixtures: symlink escape, postinstall script, huge case, path
-  traversal, prompt injection in README, secret in env, fork bomb.
-- Sandbox tier reporting is accurate.
-- Secret scanner catches known key formats; redaction is applied to logs/reports.
-- No secrets in audit/evidence.
+**Wave 14 scaffold status (implemented, verified by its own build/test steps):**
+
+- Shared byte-oriented secret redactor (`src/secret_redact.zig`) covers eight
+  known formats: AWS access key IDs, GitHub tokens, `sk-` API keys, Slack
+  tokens, JWTs (trailing sentence periods excluded as punctuation), PEM private
+  keys (including immediately after a credential assignment or `Bearer `),
+  `Bearer` tokens, and credential assignments (exact and env/header-prefixed
+  keys such as `DB_PASSWORD`, `MY_API_KEY`, `AWS_SECRET_ACCESS_KEY`, with
+  backslash-escaped quotes honored inside quoted values); placeholders are
+  `[REDACTED:<kind>]`. Credential values conservatively redact arbitrary hex
+  and filename-like values; only short/boolean/null, `ZA_E_*`, and explicit
+  `sha256:`/`sha256-` values are exempt. Unit tests cover boundaries,
+  negatives, idempotence, NUL/invalid UTF-8, and OOM propagation.
+- Redaction is wired into runner failure `message` + `stderr_tail`
+  (`record`/`diff`/`bench`/`fuzz`/`gate`), MCP tool failure
+  `message`/`hint`/text content, gate failure evidence at rest
+  (`evidence/gate.json` error message/hint/check details, inherited by report
+  bundles), and CLI `doctor`/`zig-api` failures. `record` path redaction still
+  runs first; successful tool data and error codes/envelope shapes are
+  unchanged.
+- `zig build security-test` runs `tests/security_tests.py --binary <artifact>`
+  end-to-end probes; `zig build protocol-fuzz` covers MCP parser abuse (4 MiB
+  lines, 128 nesting levels, malformed input/pre-init state).
+- `doctor` reports `sandbox.tier: "off"`, `workspace.trusted: false`, and
+  scaffold-only notes; path-jail/symlink/traversal and seen/not-seen probes are
+  covered by existing fixture/protocol tests.
+- Not implemented yet: case input/output secret scanning and redaction reports,
+  env scrubbing, network policy, real sandbox/resource limits, trust store,
+  audit log, and general evidence/report secret scanning beyond gate failure
+  evidence. The standalone fixture runner under `fixtures/slugify/runner` has
+  separate unredacted diagnostics (see [`threat-model.md`](threat-model.md)).
+
+**Target security test program (still open):**
+
+- Malicious repo fixtures: symlink escape and TOCTOU, postinstall script, huge
+  case, path traversal, prompt injection in README, secret in env, network
+  exfiltration, fork bomb.
+- Sandbox tier reporting for real isolation tiers and trust enforcement.
+- Secret scanner on case/log/report/evidence surfaces; audit log with no
+  secrets.
+- Secrets never committed to evidence/reports; signed reproducible evidence.
 
 ---
 

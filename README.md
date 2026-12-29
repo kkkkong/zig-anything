@@ -527,18 +527,33 @@ backed by a replayable artifact, and `gate` fails if any of them is unsupported.
 `record`, `diff`, `fuzz`, `bench`, `gate`, and every app-level tool execute code
 from the repository. That is the job. Treat it like running an unknown test suite.
 
-- Defaults: no network, scrubbed environment, temp workspace, CPU/memory/time
-  limits, argv-only command execution (no shell), output caps, process-tree kill.
-- A repository is **untrusted** until the user explicitly trusts it. Trust is
-  stored in user-level config, never in the repository.
-- Secrets are never recorded by default. Output is redacted; cases can be scanned
-  and scrubbed before commit.
-- The MCP server does not load ports into its own process. Drivers are children.
-- On platforms where a strong sandbox is unavailable, the server says so and
-  recommends a container. It does not pretend a job object is a jail.
+**What the v0.1 scaffold actually does:**
 
-See [`docs/architecture.md`](docs/architecture.md#10-security-model) for the threat
-model and residual risks.
+- Drivers run as child processes with an argv vector (no shell), wall-clock
+  timeouts, output caps, and process-tree kill (Windows Job Object / POSIX
+  process group). Ports are not loaded into the server process.
+- **There is no sandbox, network policy, environment scrubbing, temporary
+  workspace isolation, or CPU/memory limit.** Drivers inherit the server's
+  environment and run with your user privileges. `doctor` reports
+  `sandbox.tier: "off"` to say so.
+- **There is no trust store and exec tools are not trust-gated.**
+  `workspace.trusted` is always `false`. The only protection is your choice of
+  which tools to call and where; use a disposable container/VM without
+  credentials for untrusted repositories.
+- Tool file paths go through the shared realpath path jail (with known
+  residuals), and destructive overwrites back up to `<target>.bak`.
+- Runner failure messages/stderr tails, MCP error envelopes, gate failure
+  evidence, and CLI `doctor`/`zig-api` failures are pattern-redacted to
+  `[REDACTED:<kind>]` placeholders for common tokens and credentials. Case
+  inputs/outputs, successful gate evidence fields, and successful tool data are
+  **not** scanned or rewritten; the standalone fixture runner is a separate
+  harness outside server redaction scope.
+- Safe defaults, trust, sandbox tiers, and case scrubbing in
+  [`docs/architecture.md`](docs/architecture.md#10-security-model) describe the
+  target design, not this scaffold.
+
+See [`docs/threat-model.md`](docs/threat-model.md) for the implemented posture,
+attacker capabilities, non-guarantees, and residual risks.
 
 ---
 
@@ -598,6 +613,7 @@ model and residual risks.
 | Document | Contents |
 |---|---|
 | [`docs/scaffold.md`](docs/scaffold.md) | What actually works in v0.1, build/test commands, implementation notes, limitations. |
+| [`docs/threat-model.md`](docs/threat-model.md) | Implemented v0.1 threat model: trust boundaries, actual controls, non-guarantees, residuals. |
 | [`docs/architecture.md`](docs/architecture.md) | System design, MCP server internals, state, jobs, sandbox, security, failure handling. |
 | [`docs/agent-guardrails.md`](docs/agent-guardrails.md) | Mandatory memory, OOP/error, and Zig API versioning rules for agents, with patterns and anti-patterns. |
 | [`docs/tools.md`](docs/tools.md) | Complete MCP tool catalog, schemas, result envelope, resources, prompts, sample session. |

@@ -54,13 +54,13 @@ pub fn run(ctx: *tool.Context, args: std.json.Value) !tool.Outcome {
     try tool.putString(&workspace, ctx.arena, "root", root);
     try tool.putBool(&workspace, ctx.arena, "exists", workspace_exists);
     try tool.putBool(&workspace, ctx.arena, "trusted", false);
-    try tool.putString(&workspace, ctx.arena, "note", "trust is not implemented in the scaffold; exec tools are disabled");
+    try tool.putString(&workspace, ctx.arena, "note", "scaffold only: trust is not implemented; exec tools are not trust-gated");
     try tool.put(&data, ctx.arena, "workspace", workspace);
 
     var sandbox = tool.object();
     try tool.putString(&sandbox, ctx.arena, "tier", "off");
     try tool.putBool(&sandbox, ctx.arena, "network", false);
-    try tool.putString(&sandbox, ctx.arena, "note", "scaffold only; sandbox and process limits land with the Python loop");
+    try tool.putString(&sandbox, ctx.arena, "note", "scaffold only: sandbox, network policy, and resource limits are not enforced");
     try tool.put(&data, ctx.arena, "sandbox", sandbox);
 
     var mcp = tool.object();

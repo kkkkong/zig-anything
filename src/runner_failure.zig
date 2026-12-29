@@ -14,6 +14,7 @@
 const std = @import("std");
 const tool = @import("tool.zig");
 const runner_core = @import("runner_core");
+const secret_redact = @import("secret_redact.zig");
 
 pub fn codeFor(kind: runner_core.diff.FailureKind) []const u8 {
     return switch (kind) {
@@ -89,20 +90,23 @@ fn buildOutcome(
     hint: ?[]const u8,
 ) !tool.Outcome {
     // `message` belongs to the caller's failure arena, which is released when
-    // this function returns. Always copy it into the request arena.
-    const base = if (message.len > 0)
-        try ctx.arena.dupe(u8, message)
+    // this function returns. Always copy it into the request arena. Redaction
+    // is applied to both the message and the stderr tail before composing the
+    // diagnostic so neither surface can leak a recognized secret.
+    const raw_base = if (message.len > 0)
+        message
     else
         try std.fmt.allocPrint(ctx.arena, "runner failed: {s}", .{@errorName(err)});
+    const base = try secret_redact.redact(ctx.arena, raw_base);
 
-    const complete = if (stderr_tail.len > 0)
-        try std.fmt.allocPrint(
+    const complete = if (stderr_tail.len > 0) blk: {
+        const redacted_stderr = try secret_redact.redact(ctx.arena, stderr_tail);
+        break :blk try std.fmt.allocPrint(
             ctx.arena,
             "{s}\nstderr (last {d} of {d} bytes):\n{s}",
-            .{ base, stderr_tail.len, stderr_total, stderr_tail },
-        )
-    else
-        base;
+            .{ base, stderr_tail.len, stderr_total, redacted_stderr },
+        );
+    } else base;
 
     return tool.fail(code, complete, hint);
 }
@@ -201,4 +205,51 @@ test "toOutcome copies the borrowed failure message" {
     try std.testing.expectEqualStrings("ZA_E_ABORT", failure.code);
     try std.testing.expectEqualStrings("driver exploded", failure.message);
     std.testing.allocator.free(failure.message);
+}
+
+test "runner failures redact secrets in the message and stderr tail" {
+    var threaded: std.Io.Threaded = .init(std.testing.allocator, .{});
+    defer threaded.deinit();
+    var environ_map = std.process.Environ.Map.init(std.testing.allocator);
+    defer environ_map.deinit();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    var ctx = tool.Context{
+        .arena = arena.allocator(),
+        .gpa = std.testing.allocator,
+        .io = threaded.io(),
+        .environ_map = &environ_map,
+        .tool_count = 4,
+    };
+
+    const stderr_tail =
+        "fatal: token AKIAIOSFODNN7EXAMPLE\n" ++
+        "Authorization: Bearer abcdefgh1234\n" ++
+        "password=\"hunter2\"\n" ++
+        "kept C:\\repo\\src\\main.zig";
+    const outcome = try toOutcome(
+        &ctx,
+        .process,
+        "driver failed with password=hunter2",
+        null,
+        stderr_tail,
+        128,
+        error.Process,
+    );
+    const failure = switch (outcome) {
+        .fail => |failure| failure,
+        .ok => return error.TestUnexpectedResult,
+    };
+    try std.testing.expectEqualStrings("ZA_E_ABORT", failure.code);
+    try std.testing.expect(std.mem.indexOf(u8, failure.message, "hunter2") == null);
+    try std.testing.expect(std.mem.indexOf(u8, failure.message, "AKIAIOSFODNN7EXAMPLE") == null);
+    try std.testing.expect(std.mem.indexOf(u8, failure.message, "abcdefgh1234") == null);
+    try std.testing.expect(std.mem.indexOf(u8, failure.message, "driver failed with password=[REDACTED:credential]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, failure.message, "fatal: token [REDACTED:aws_access_key_id]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, failure.message, "Authorization: Bearer [REDACTED:bearer_token]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, failure.message, "password=\"[REDACTED:credential]\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, failure.message, "kept C:\\repo\\src\\main.zig") != null);
+    try std.testing.expect(std.mem.indexOf(u8, failure.message, "stderr (last ") != null);
+    try std.testing.expect(std.mem.indexOf(u8, failure.message, " of 128 bytes):") != null);
 }

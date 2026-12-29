@@ -5,6 +5,7 @@ const tools = @import("tools.zig");
 const doctor = @import("doctor.zig");
 const zig_api = @import("zig_api.zig");
 const version = @import("version.zig");
+const secret_redact = @import("secret_redact.zig");
 
 test {
     _ = @import("mcp.zig");
@@ -200,12 +201,8 @@ fn printOutcome(init: std.process.Init, outcome: tool.Outcome) !void {
             try out.flush();
         },
         .fail => |failure| {
-            var obj = tool.object();
             const arena = init.arena.allocator();
-            try tool.putBool(&obj, arena, "ok", false);
-            try tool.putString(&obj, arena, "code", failure.code);
-            try tool.putString(&obj, arena, "message", failure.message);
-            if (failure.hint) |hint| try tool.putString(&obj, arena, "hint", hint);
+            const obj = try cliFailureObject(arena, failure);
 
             var buffer: [4096]u8 = undefined;
             var out = std.Io.File.stdout().writer(init.io, &buffer);
@@ -215,6 +212,21 @@ fn printOutcome(init: std.process.Init, outcome: tool.Outcome) !void {
             std.process.exit(1);
         },
     }
+}
+
+fn cliFailureObject(arena: std.mem.Allocator, failure: tool.Failure) !std.json.Value {
+    const message = try secret_redact.redact(arena, failure.message);
+    const hint: ?[]const u8 = if (failure.hint) |raw_hint|
+        try secret_redact.redact(arena, raw_hint)
+    else
+        null;
+
+    var obj = tool.object();
+    try tool.putBool(&obj, arena, "ok", false);
+    try tool.putString(&obj, arena, "code", failure.code);
+    try tool.putString(&obj, arena, "message", message);
+    if (hint) |value| try tool.putString(&obj, arena, "hint", value);
+    return obj;
 }
 
 fn printLine(init: std.process.Init, comptime format: []const u8, args: anytype) !void {
@@ -236,4 +248,26 @@ fn printUsage(init: std.process.Init) !void {
     try printLine(init, "", .{});
     try printLine(init, "Environment:", .{});
     try printLine(init, "  ZIG_EXE=/path/to/zig  override the Zig executable", .{});
+}
+
+test "CLI failure object redacts secrets in message and hint" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const obj = try cliFailureObject(arena, .{
+        .code = "ZA_E_ABORT",
+        .message = "password=hunter2 token ghp_ABCDEFGHIJKLMNOPQRST",
+        .hint = "DB_PASSWORD=hunter2value",
+    });
+    try std.testing.expectEqual(false, tool.getBool(obj, "ok").?);
+    try std.testing.expectEqualStrings("ZA_E_ABORT", tool.getString(obj, "code").?);
+    try std.testing.expectEqualStrings(
+        "password=[REDACTED:credential] token [REDACTED:github_token]",
+        tool.getString(obj, "message").?,
+    );
+    try std.testing.expectEqualStrings(
+        "DB_PASSWORD=[REDACTED:credential]",
+        tool.getString(obj, "hint").?,
+    );
 }

@@ -58,6 +58,9 @@ pub fn build(b: *std.Build) void {
     protocol_cmd.addArtifactArg(exe);
     protocol_cmd.setEnvironmentVariable("PYTHON", python);
     protocol_cmd.setEnvironmentVariable("ZA_ALLOW_HANG_TEST", "0");
+    if (b.graph.environ_map.get("ZIG_EXE")) |zig_exe| {
+        protocol_cmd.setEnvironmentVariable("ZIG_EXE", zig_exe);
+    }
     protocol_cmd.addArg("--no-hang-test");
     protocol_cmd.step.dependOn(b.getInstallStep());
     const protocol_step = b.step("protocol-test", "Run the MCP stdio protocol smoke test");
@@ -76,6 +79,26 @@ pub fn build(b: *std.Build) void {
         "Run deterministic MCP transport/protocol fuzz probes",
     );
     protocol_fuzz_step.dependOn(&protocol_fuzz_cmd.step);
+
+    // Security hardening checks are a separate opt-in step, like
+    // `protocol-fuzz`; the default build does not depend on them.
+    const security_test_cmd = b.addSystemCommand(&.{
+        python,
+        "tests/security_tests.py",
+        "--binary",
+    });
+    security_test_cmd.addArtifactArg(exe);
+    security_test_cmd.setCwd(b.path("."));
+    security_test_cmd.setEnvironmentVariable("PYTHON", python);
+    if (b.graph.environ_map.get("ZIG_EXE")) |zig_exe| {
+        security_test_cmd.setEnvironmentVariable("ZIG_EXE", zig_exe);
+    }
+    security_test_cmd.step.dependOn(b.getInstallStep());
+    const security_test_step = b.step(
+        "security-test",
+        "Run end-to-end security hardening checks",
+    );
+    security_test_step.dependOn(&security_test_cmd.step);
 
     // Fixture/runner verification is deliberately a separate step. `zig build
     // test` stays fast; CI can invoke `zig build fixture-test` explicitly.

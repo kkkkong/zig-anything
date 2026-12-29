@@ -2,7 +2,9 @@
 
 This is the first working slice of `zig-anything`, built with **Zig 0.17.1**.
 It proves the MCP transport, `doctor`, version-pinned `zig_api`, and the first
-Python → Zig behavioral fixture with a supervised standalone runner.
+Python → Zig behavioral fixture with a supervised standalone runner. See
+[`threat-model.md`](threat-model.md) for the implemented security posture,
+non-guarantees, and residual risks.
 
 ## What works
 
@@ -22,6 +24,10 @@ Python → Zig behavioral fixture with a supervised standalone runner.
     the bounded transport error without terminating or desynchronizing the
     stream;
   - graceful exit.
+- `zig build security-test` runs end-to-end security hardening probes from
+  `tests/security_tests.py` (Python 3 stdlib only; opt-in like the other extra
+  steps). `tests/security_tests.py` is Fixture-owned; the step invokes it with
+  `--binary <artifact>` and forwards `PYTHON`/`ZIG_EXE` when set.
 - `zig build protocol-fuzz` runs deterministic MCP transport fuzz probes from
   `tests/protocol_fuzz.py` (Python 3 stdlib only): malformed/truncated JSON,
   invalid UTF-8, NUL bytes, embedded newlines/CRLF, huge values, duplicate
@@ -104,6 +110,7 @@ zig build -Doptimize=ReleaseSafe
 zig build test
 zig build protocol-test
 zig build protocol-fuzz
+zig build security-test
 zig build fixture-test
 
 .\zig-out\bin\zig-anything.exe version
@@ -163,11 +170,45 @@ Register the stdio server with an agent:
   the index in a dedicated arena; the first query scans 563 files (~3–4 s on this
   Windows machine), later queries are ~1 ms. The CLI scans once per invocation.
 - **Scaffold sandbox.** `doctor` reports `sandbox.tier = "off"` and trust is
-  false. MCP `record`/`diff`/`bench`/`gate` execute the fixture's Python
-  original and/or Zig port without a sandbox, so only point them at a trusted
-  workspace. `record` writes the generated recorded-cases file and `gate` writes
-  `evidence/gate.json`; no source-writing tool is exposed. This is honest rather
-  than pretending a sandbox exists.
+  false. MCP `record`/`diff`/`bench`/`fuzz`/`gate` execute the fixture's Python
+  original and/or Zig port without a sandbox, network policy, environment
+  scrubbing, or CPU/memory limits, so only point them at a trusted workspace
+  (ideally a disposable container/VM without credentials). Drivers run as
+  argv-only child processes with timeouts, output caps, and process-tree kill;
+  they are not isolated. `record` writes the generated recorded-cases file and
+  `gate` writes `evidence/gate.json`; no source-writing tool is exposed. This
+  is honest rather than pretending a sandbox exists.
+- **Error secret redaction (Wave 14).** `src/secret_redact.zig` is a shared,
+  byte-oriented, O(input), idempotent redactor for common token formats:
+  `AKIA...` (`[REDACTED:aws_access_key_id]`), GitHub
+  `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_` (`[REDACTED:github_token]`),
+  `sk-...` (`[REDACTED:api_key]`), Slack `xox[baprs]-...`
+  (`[REDACTED:slack_token]`), `eyJ...` JWTs (trailing sentence periods are
+  punctuation; `[REDACTED:jwt]`), PEM private keys through matching `END` or
+  EOF, including PEM blocks immediately after a credential assignment or
+  `Bearer ` (`[REDACTED:private_key]`), `Bearer ` tokens keeping the prefix
+  (`[REDACTED:bearer_token]`), and credential assignments such as
+  `password=...`, env-style keys (`DB_PASSWORD`, `MY_API_KEY`,
+  `AWS_SECRET_ACCESS_KEY`, and `_`/`-` suffix variants), keeping
+  key/separator/quotes; quoted values honor backslash-escaped quotes before
+  redaction (`[REDACTED:credential]`). Hex strings and filename-like
+  values under sensitive keys are redacted conservatively; only short
+  unquoted values, boolean/null, `ZA_E_*`, bare/prefixed `sha256` values, and
+  existing placeholders are exempt. Runner failure `message` and `stderr_tail`
+  are redacted in `runner_failure.buildOutcome`; MCP tool failure `message`,
+  `hint`, and text content are redacted before serialization; gate failure
+  evidence (`evidence/gate.json`: message gets path/ANSI/volatile sanitization
+  then secret redaction, hint gets root-path sanitization then secret
+  redaction, check detail text gets secret redaction only; report bundles
+  inherit it) is sanitized/redacted before writing; CLI `doctor`/`zig-api`
+  failures are redacted before printing. `record` still applies
+  workspace/interpreter path redaction first. Error codes, envelope shape, and
+  successful tool data are unchanged. Case inputs/outputs, successful gate
+  evidence fields, and general generated/log files are not scanned; the
+  standalone fixture runner under `fixtures/slugify/runner` has its own
+  diagnostics outside this scope. Exact patterns and limits are documented in
+  [`tools.md`](tools.md#18-secret-redaction-in-runner-and-tool-errors) and
+  [`threat-model.md`](threat-model.md#5-secret-redaction-implemented-in-wave-14).
 - **Windows verified, Linux cross-compiles.** The scaffold was built and tested
   on Windows x86_64; `zig build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
   also succeeds. Runtime CI on Linux/macOS is the next step.
@@ -190,7 +231,11 @@ Register the stdio server with an agent:
   (`recorded-from.json`, `noise.json`, `index.json`, `quarantine.jsonl`) are
   written only for expanded calls or non-zero quarantine. `test_command`,
   `pin_clock`, and `allow_network` remain unsupported and return `ZA_E_USAGE`.
-  Secret scanning/redaction and real branch coverage are still not implemented.
+  Case input/output secret scanning and redaction (`record` reports every
+  redaction) and real branch coverage are still not implemented; Wave 14 adds
+  pattern redaction to runner failure messages/stderr tails, MCP error
+  envelopes, gate failure evidence, and CLI `doctor`/`zig-api` failures (see
+  implementation notes below and [`threat-model.md`](threat-model.md)).
   The interpreter/runtime is recorded as a meta string, not hashed.
 - Path jail: `src/path_jail.zig` canonicalizes roots with realpath, resolves
   inputs to regular files inside the root, resolves output ancestors, rejects
@@ -295,7 +340,11 @@ Register the stdio server with an agent:
   production plan.
 - The docs bundle in the design is not shipped yet; the installed stdlib is the
   source of truth. A signed/pinned bundle is the next RAG step.
-- No HTTP transport, jobs, progress, cancellation, trust store, or sandbox.
+- No HTTP transport, jobs, progress, cancellation, trust store, environment
+  scrubbing, network policy, resource limits, or sandbox. Error redaction
+  (runner/MCP errors, gate failure evidence, CLI `doctor`/`zig-api`) does not
+  scan case inputs/outputs or general generated files; standalone fixture
+  runner diagnostics are outside scope (see [`threat-model.md`](threat-model.md)).
 - `doctor --deep` is accepted and reported, but the deep compile probe is not
   implemented yet.
 - `zig_api` returns declarations and doc summaries, not generated examples or
@@ -303,7 +352,7 @@ Register the stdio server with an agent:
 
 ## Next milestone
 
-1. Add real branch coverage and secret scanning/redaction for `record`.
+1. Add real branch coverage and case input/output secret scanning/redaction for `record`.
 2. Add `api-version`/coverage, extend float literal support, and refine the
    cheat/scanner heuristics around the fixture.
 3. Add a signed/shipped `zig_api` index and API-card prompt injection.

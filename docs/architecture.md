@@ -24,8 +24,12 @@ compiler is Zig 0.17.1. The current implemented subset is documented in
    `next` calls. The agent writes `port.zig`; the server supplies evidence.
 5. **Evidence over assertions.** Cases, hashes, commands, environment, coverage,
    fuzz seeds, and benchmark rows are stored and reviewable.
-6. **Safe defaults.** Untrusted workspaces do not execute code; network is off;
-   secrets are scrubbed; ports never run inside the server process.
+6. **Safe defaults.** Target design: untrusted workspaces do not execute code;
+   network is off; secrets are scrubbed; ports never run inside the server
+   process. Current scaffold: ports still run as child processes, but exec
+   tools are not trust-gated, network/environment/resource isolation is not
+   enforced, and redaction is limited to error surfaces (see
+   [`threat-model.md`](threat-model.md)).
 7. **Zig-first.** The server is a single Zig binary; generated ports use only the
    pinned Zig standard library plus explicitly declared dependencies.
 8. **Boring, inspectable formats.** JSONL cases, JSON manifests, Markdown reports,
@@ -916,6 +920,16 @@ is never uploaded.
 ---
 
 ## 10. Security model
+
+> **Target design vs current scaffold.** This section describes the intended
+> security model. The implemented v0.1 posture is narrower: `sandbox.tier` is
+> `"off"`, there is no trust store, network policy, environment scrubbing, or
+> CPU/memory limit, drivers inherit the server environment, and secret
+> redaction covers runner failure messages/stderr tails, MCP error envelopes,
+> gate failure evidence at rest, and CLI `doctor`/`zig-api` failures (not case
+> inputs/outputs, successful gate evidence fields, or successful data). See
+> [`threat-model.md`](threat-model.md) for assets, trust boundaries, actual
+> controls, non-guarantees, and residual risks.
 
 ### 10.1 Assets
 
