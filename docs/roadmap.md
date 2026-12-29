@@ -25,7 +25,15 @@ bounded shrinking and keep/dedupe, and gate is recorded-only with
 schema/canonical-id/stale checks, explicit cases/cheat baselines, a
 Debug/ReleaseSafe build-test matrix, static format/memory/oop/safety/
 api-surface/cheat-runtime/cheat-literals/cheat-tests scans, optional kept-fuzz
-replay, and evidence output (19 checks by default). The rest of the loop is not wired yet. See
+replay, and evidence output (19 checks by default). Wave 15 ships CLI parity for
+`analyze`, `report`, `map`, and `rules`: they call the same tool functions as MCP
+and print MCP `structuredContent`-shaped JSON envelopes with exit codes 0/1/2,
+subcommand `--help` (on those four commands), redacted failure/usage-error
+output, and `zig build cli-test` E2E coverage.
+Remaining CLI work (not shipped yet): tool-backed `record`, `lock`, `diff`,
+`bench`, `fuzz`, `gate`, `profile`, `bridge`, `enable`/`disable`, `go`, `shadow`,
+`app_*`, and `package`, plus CLI-only `setup`, `trust`, `untrust`, `migrate`,
+and `self-check`. The rest of the loop is not wired yet. See
 [`docs/scaffold.md`](scaffold.md),
 [`fixtures/slugify/README.md`](../fixtures/slugify/README.md), and
 [`fixtures/slugify/runner/README.md`](../fixtures/slugify/runner/README.md).

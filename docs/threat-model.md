@@ -182,10 +182,20 @@ invalid UTF-8). It is applied to:
   failure skips evidence writing instead of persisting raw text. `report`
   bundles that embed the gate document inherit the redacted evidence.
 - **CLI failures**: `src/main.zig` `printOutcome` redacts failure `message` and
-  `hint` before printing CLI `doctor`/`zig-api` JSON.
-- **Not redacted:** successful tool `structuredContent`/`summary` data,
+  `hint` before printing legacy CLI `doctor`/`zig-api` JSON; Wave 15
+  `cli.failureEnvelope` (`src/cli.zig`) applies the same `secret_redact`
+  redaction to failure envelopes from the tool-backed CLI subcommands
+  `analyze`, `report`, `map`, and `rules`. Success envelopes/data are
+  untouched, argv/usage errors are stderr-only exit 2 lines that also pass
+  through `secret_redact` before printing (malformed values/unknown flag tokens
+  containing recognized secrets show placeholders, never raw), and tool
+  failures exit 1 after printing the redacted envelope. Value-taking flags
+  reject a following `--...` token as a missing value (exit 2, no side effects)
+  rather than consuming another flag.
+- **Not redacted:** successful tool `structuredContent`/summary data (including
+  successful `analyze`/`report`/`map`/`rules` CLI envelopes),
   recorded case inputs/outputs, successful gate evidence fields, `analyze`
-  results, general case/report files, or arbitrary log/audit surfaces. The
+  result data, general case/report files, or arbitrary log/audit surfaces. The
   standalone fixture runner under `fixtures/slugify/runner` is a separate
   harness whose own diagnostics are not redacted by the server. Successful data
   is deliberately untouched by the error redactor; scanning case data is a

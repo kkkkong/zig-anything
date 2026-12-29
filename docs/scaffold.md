@@ -28,6 +28,10 @@ non-guarantees, and residual risks.
   `tests/security_tests.py` (Python 3 stdlib only; opt-in like the other extra
   steps). `tests/security_tests.py` is Fixture-owned; the step invokes it with
   `--binary <artifact>` and forwards `PYTHON`/`ZIG_EXE` when set.
+- `zig build cli-test` runs `tests/cli_smoke.mjs <artifact>` (Node stdlib only;
+  opt-in like the other extra steps). It checks the `analyze`/`report`/`map`/
+  `rules` CLI subcommands, JSON envelopes and MCP data parity, exit codes
+  0/1/2, help and argv errors, and legacy `version`/`doctor`/`zig-api` output.
 - `zig build protocol-fuzz` runs deterministic MCP transport fuzz probes from
   `tests/protocol_fuzz.py` (Python 3 stdlib only): malformed/truncated JSON,
   invalid UTF-8, NUL bytes, embedded newlines/CRLF, huge values, duplicate
@@ -43,7 +47,23 @@ non-guarantees, and residual risks.
   - `zig-anything mcp`
   - `zig-anything doctor [--root PATH] [--deep]`
   - `zig-anything zig-api --symbol NAME | --query TEXT [--kind KIND] [--limit N]`
-  - `zig-anything version`
+  - `zig-anything analyze --root PATH [options]`
+  - `zig-anything report --root PATH --unit UNIT [options]`
+  - `zig-anything map [--root PATH] [--write] [--check]`
+  - `zig-anything rules --root PATH [--add TEXT]...`
+  - `zig-anything version`; `zig-anything help`/`--help`;
+    `analyze`/`report`/`map`/`rules --help` (legacy `doctor`/`zig-api`/`mcp`/
+    `version`/`help` keep their existing behavior)
+- Wave 15 CLI parity: `analyze`, `report`, `map`, and `rules` CLI subcommands
+  call the same tool functions and `Context` as MCP and print one pretty JSON
+  envelope matching MCP `structuredContent` (success exit 0; tool failure exit
+  1 with a redacted error envelope; argv/usage error exit 2 with a
+  secret-redacted stderr line and empty stdout). Value-taking flags reject a
+  following token starting with `--` as a missing value (exit 2, no side
+  effects); prefix literal values that begin with `--` with `./`; `--flag=value`
+  is not supported. `doctor`/`zig-api` keep data-only JSON output; `mcp`
+  remains unchanged. Flags and examples are in
+  [`tools.md`](tools.md#19-cli-parity).
 - `doctor` reports the pinned Zig version, executable, `std_dir`, platform,
   workspace existence/trust, sandbox tier, protocol, and tool count.
 - `zig_api` searches the installed Zig 0.17.1 stdlib for exact declarations,
@@ -54,7 +74,7 @@ non-guarantees, and residual risks.
   `diff.result.schema.json`, `report.result.schema.json`,
   `map.result.schema.json`, and `rules.result.schema.json` define the structured
   data contracts.
-- `report`, `map`, and `rules` are callable over MCP. `report` renders
+- `report`, `map`, and `rules` are callable over MCP and as CLI subcommands. `report` renders
   deterministic `REPORT.md`/`card.svg`/optional `EVIDENCE.json` from existing
   recorded cases and validated gate evidence (no build/replay/bench rerun;
   missing/malformed hashes or invalid evidence downgrade to `L0` and mark the
@@ -74,7 +94,7 @@ non-guarantees, and residual risks.
   limits; identity normalization matches the runner; generator exhaustion
   returns `ZA_E_USAGE`; existing cases/sidecars are backed up to `.bak`; results
   and errors use relative paths with absolute root/interpreter redaction.
-- `analyze` is callable over MCP as a read-only static scanner. It maps Python
+- `analyze` is callable over MCP and as the `analyze` CLI subcommand as a read-only static scanner. It maps Python
   units/exports/tests/risks, computes `readiness`/`priority`/`wave`, picks
   `start_here`, and validates against `schemas/analyze.result.schema.json`.
   It never executes repository code or writes files. Non-Python languages and
@@ -111,11 +131,16 @@ zig build test
 zig build protocol-test
 zig build protocol-fuzz
 zig build security-test
+zig build cli-test
 zig build fixture-test
 
 .\zig-out\bin\zig-anything.exe version
 .\zig-out\bin\zig-anything.exe doctor
 .\zig-out\bin\zig-anything.exe zig-api --symbol std.heap.ArenaAllocator
+.\zig-out\bin\zig-anything.exe analyze --root fixtures/slugify --lang python
+.\zig-out\bin\zig-anything.exe report --root . --unit slugify --out out/report
+.\zig-out\bin\zig-anything.exe map --root . --check
+.\zig-out\bin\zig-anything.exe rules --root . --add "Keep error codes stable"
 .\zig-out\bin\zig-anything.exe mcp
 ```
 
@@ -209,6 +234,22 @@ Register the stdio server with an agent:
   diagnostics outside this scope. Exact patterns and limits are documented in
   [`tools.md`](tools.md#18-secret-redaction-in-runner-and-tool-errors) and
   [`threat-model.md`](threat-model.md#5-secret-redaction-implemented-in-wave-14).
+- **CLI parity (Wave 15).** `src/cli.zig` parses separate `--flag value` tokens
+  into the same JSON argument keys as MCP for `analyze`, `report`, `map`, and
+  `rules`, and builds success/failure envelopes matching MCP `structuredContent`.
+  `src/main.zig` runs the registered tool definition with the shared request
+  `Context`, streams pretty JSON with a 64 KiB writer buffer (no truncation),
+  writes argv/usage errors to stderr only with exit 2, and exits 1 after
+  emitting a redacted tool failure envelope. `--unit-glob`/`--add` are the only
+  repeatables; duplicate single-value/bool flags, unknown flags, missing values
+  (including a value token starting with `--`), positional arguments, and
+  malformed integers exit 2; range checks remain tool errors (exit 1
+  `ZA_E_USAGE`). Usage-error messages are passed through `secret_redact` before
+  writing stderr; literal values beginning with `--` are passed with a `./`
+  prefix, and `--flag=value` is rejected. `--help` applies to
+  `analyze`/`report`/`map`/`rules`; legacy `doctor`/`zig-api`/`mcp`/`version`/
+  `help` keep their existing behavior. `zig build cli-test` runs the
+  fixture-owned `tests/cli_smoke.mjs` end-to-end checks.
 - **Windows verified, Linux cross-compiles.** The scaffold was built and tested
   on Windows x86_64; `zig build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
   also succeeds. Runtime CI on Linux/macOS is the next step.
@@ -323,8 +364,9 @@ Register the stdio server with an agent:
   warning; `whole_app` adds a warning because app-shape fields are not
   implemented yet. Unit `bridge` is `jsonl-subprocess` (no ctypes bridge yet).
   The envelope `next` array is always empty for every tool, so `analyze` does
-  not yet chain to `bridge`/`profile`. No CLI subcommand for `analyze` is wired
-  yet.
+  not yet chain to `bridge`/`profile`. `analyze` is wired as a CLI subcommand
+  (Wave 15); `record`, `lock`, `diff`, `bench`, `fuzz`, `gate`, `profile`,
+  `bridge`, `enable`/`disable`, and later tools remain MCP-only or unbuilt.
 - `bench` times replay and is unverified by default (`verified:false`). With
   `verify:true` it runs a separate live pass comparing original and port outputs
   using `diff` live semantics and canonical comparison, reporting

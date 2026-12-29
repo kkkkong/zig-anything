@@ -1,9 +1,16 @@
 # MCP tools
 
-This is the public MCP surface. Every tool is also a CLI command with the same
-arguments and result envelope. Tool schemas are generated from the same Zig types
-that validate MCP calls and parse CLI argv; the docs are snapshotted in CI so a
-schema change cannot land undocumented.
+This is the public MCP surface. In the v0.1 scaffold the implemented CLI
+subcommands are `mcp`, `doctor`, `zig-api`, `analyze`, `report`, `map`, `rules`,
+`version`, and `help`. The tool-backed CLI subcommands
+(`analyze`, `report`, `map`, `rules`) call the same tool functions with the same
+argument object keys and print the same result envelope as MCP
+`structuredContent` (section 1.9); those four subcommands support `--help`.
+Legacy `doctor`/`zig-api`/`mcp`/`version`/`help` keep their existing behavior
+(`doctor --help` and `zig-api --help` are unknown-argument errors; `mcp --help`
+starts the server). The remaining catalog tools below are MCP-only or target CLI
+work, not implemented CLI commands yet. Tool schemas in this document are the
+MCP input contract; CLI flags are parsed into the same keys.
 
 - **Server name:** `zig-anything`
 - **Transport:** stdio, newline-delimited JSON-RPC 2.0
@@ -206,7 +213,11 @@ Where it applies:
   Sanitization failure skips the write instead of falling back to raw text.
   `report` bundles that embed gate evidence inherit the redacted document.
 - **CLI failures:** `printOutcome` in `src/main.zig` redacts failure `message`
-  and `hint` before printing CLI `doctor`/`zig-api` JSON.
+  and `hint` before printing legacy CLI `doctor`/`zig-api` JSON;
+  `cli.failureEnvelope` in `src/cli.zig` does the same for tool-backed CLI
+  `analyze`/`report`/`map`/`rules` failure envelopes (successful data is
+  untouched). CLI argv/usage-error stderr lines are also passed through
+  `secret_redact` before printing (section 1.9).
 - **Not applied to:** recorded case inputs/outputs, successful gate evidence
   fields, `analyze` results, successful tool data, arbitrary log/audit
   surfaces, or general report/case files. Case input/output secret scanning and
@@ -239,6 +250,75 @@ more specific pattern (for example `api_key=sk-...` or a PEM block), the
 specific placeholder is used. Remaining limitations are listed in
 [`threat-model.md`](threat-model.md#5-secret-redaction-implemented-in-wave-14).
 
+### 1.9 CLI parity
+
+Implemented CLI commands in v0.1: `mcp`, `doctor`, `zig-api`, `analyze`,
+`report`, `map`, `rules`, `version`, and `help` (`--help`). Other catalog tools
+(`record`, `lock`, `diff`, `bench`, `fuzz`, `gate`, `profile`, `bridge`,
+`enable`/`disable`, `go`, `shadow`, `app_*`, `package`) are MCP-only (where
+implemented) or target work; CLI-only `setup`, `trust`, `untrust`, `migrate`,
+and `self-check` are not implemented yet.
+
+`analyze`, `report`, `map`, and `rules` call the same tool functions as MCP
+with the same `Context` and argument keys. Output is a single pretty JSON
+object (2-space indent plus trailing newline) matching MCP `structuredContent`:
+
+- **Success (exit 0):**
+  `{"schema_version":1,"ok":true,"data":{...},"warnings":[],"next":[],"artifacts":[]}`
+- **Tool failure (exit 1):**
+  `{"schema_version":1,"ok":false,"error":{"code":"...","message":"...","hint":"..." (only when present),"retryable":false,"details":{}},"warnings":[],"next":[],"artifacts":[]}`.
+  `message` and `hint` are secret-redacted like MCP errors; `hint` is omitted
+  when absent.
+- **CLI argv/usage error (exit 2):** one concise usage-error line on stderr,
+  nothing on stdout, never a JSON envelope. Applies to unknown command/flag,
+  missing flag value, missing required flag, duplicate single-value or boolean
+  flag, invalid integer syntax, and unexpected positional arguments. The stderr
+  line is passed through `secret_redact`, so a malformed value or unknown flag
+  token containing a recognized secret (for example `password=...` or
+  `--token=ghp_...`) is rendered with `[REDACTED:<kind>]` and the raw secret is
+  not echoed.
+- On the tool-backed subcommands (`analyze`, `report`, `map`, `rules`),
+  `<command> --help` prints command usage to stdout and exits 0. Global
+  `help`/`--help` lists all implemented commands. Legacy `doctor`/`zig-api`
+  keep their existing argument behavior (`--help` is an unknown-argument error,
+  exit 2), `mcp --help` starts the server, and `version`/`--version` keep their
+  one-line output.
+- `doctor`/`zig-api` keep their legacy data-only JSON output (no envelope
+  `schema_version`); `mcp` stdout remains MCP protocol messages only.
+
+Flags use separate `--flag value` tokens. A value token that begins with `--`
+is treated as another flag and rejected as a missing value (exit 2, no side
+effects); the flag is never consumed as a value. To pass a literal path or
+text that begins with `--`, prefix it (for example `./--name`). `--flag=value`
+is not supported and is rejected as an unknown flag. `--unit-glob` and `--add`
+are the only repeatable flags. `--include-tests`/`--no-include-tests` and
+`--include-evidence`/`--no-include-evidence` are paired boolean choices
+(specifying both or repeating either is a usage error). Integer syntax errors
+exit 2; range violations are enforced by the tool and return exit 1
+`ZA_E_USAGE`.
+
+| Command | Flags |
+|---|---|
+| `analyze` | `--root PATH` (required), `--lang LANG`, `--whole-app`, `--unit-glob GLOB` (repeatable -> `unit_globs`), `--include-tests`/`--no-include-tests` -> `include_tests`, `--max-units N` (`max_units`, 1..5000 enforced by tool) |
+| `report` | `--root PATH` (required), `--unit UNIT` (required), `--out PATH`, `--min-ms N` (`min_ms`, 0..600000 enforced by tool), `--include-evidence`/`--no-include-evidence` -> `include_evidence` |
+| `map` | `--root PATH` (optional; omitted leaves the default `.`), `--write`, `--check` (explicit opt-ins; read-only by default) |
+| `rules` | `--root PATH` (required), `--add TEXT` (repeatable -> `add`; omitted when none; explicit opt-in that writes/backs up `zig/RULES.md`) |
+
+Examples:
+
+```bash
+zig-anything analyze --root fixtures/slugify --lang python --unit-glob "*.py"
+zig-anything report --root . --unit slugify --out out/report --no-include-evidence --min-ms 0
+zig-anything map --root . --check
+zig-anything rules --root . --add "Keep error codes stable"
+```
+
+CLI subcommands reuse the actual tool functions, so path jail, validation,
+`.bak` backups, and `map --write`/`rules --add` opt-ins behave exactly as in
+MCP. CLI tool failures are redacted by `cli.failureEnvelope` (`src/cli.zig`,
+same `secret_redact` rules as MCP/legacy CLI); successful CLI data is not
+rewritten.
+
 ---
 
 ## 2. Catalog
@@ -258,7 +338,7 @@ specific placeholder is used. Remaining limitations are listed in
 | `gate` | MVP | yes | yes | Definition of done and evidence. |
 | `enable` | MVP | no | yes | Switch a unit on. |
 | `disable` | MVP | no | yes | Switch a unit off, byte-for-byte. |
-| `report` | MVP | yes | yes | Report card and evidence bundle. |
+| `report` | MVP | no | yes | Report card and evidence bundle from existing evidence. |
 | `map` | MVP | no | optional | Whole-port status and stale detection. |
 | `rules` | MVP | no | optional | Project rules learned from corrections. |
 | `go` | v0.2 | yes | yes | Hot-path loop end to end with an agent. |
@@ -1346,7 +1426,10 @@ Mechanisms by language:
 
 ### 3.12 `report`
 
-Builds, replays, benches, and writes a reviewable report.
+Reads existing recorded cases and validated gate evidence and writes a
+reviewable report (`REPORT.md`, `card.svg`, optional `EVIDENCE.json`). It does
+not run builds, replay, fuzz, or bench in the scaffold; fresh build/replay/bench
+execution is target design only (see the scaffold note below).
 
 Input:
 
@@ -1381,10 +1464,14 @@ Result `data`:
 }
 ```
 
-- Every number comes from this run; the report does not reuse stale claims.
-- `REPORT.md` includes limitations, environment, commands, and hashes.
+- Every number comes from the existing recorded cases and gate evidence consumed
+  here; the report does not rerun build/replay/bench and marks missing, invalid,
+  or stale evidence as `L0`/stale rather than reusing stale claims.
+- `REPORT.md` includes limitations, deterministic environment/command/hash
+  fields derived from existing evidence.
 - `card.svg` is deterministic given the inputs; no timestamps inside the SVG.
-- `EVIDENCE.json` is the machine-readable bundle; optional minisign signature.
+- `EVIDENCE.json` is the machine-readable bundle; optional minisign signature is
+  target design, not implemented in the scaffold.
 
 **Scaffold note.** `report` reads existing recorded cases and gate evidence only;
 it never runs build, replay, fuzz, or bench. `out` defaults to

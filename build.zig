@@ -100,6 +100,24 @@ pub fn build(b: *std.Build) void {
     );
     security_test_step.dependOn(&security_test_cmd.step);
 
+    // CLI parity smoke tests are opt-in like the other extra steps; the
+    // default build does not run them.
+    const cli_test_cmd = b.addSystemCommand(&.{
+        "node",
+        "tests/cli_smoke.mjs",
+    });
+    cli_test_cmd.addArtifactArg(exe);
+    cli_test_cmd.setCwd(b.path("."));
+    if (b.graph.environ_map.get("ZIG_EXE")) |zig_exe| {
+        cli_test_cmd.setEnvironmentVariable("ZIG_EXE", zig_exe);
+    }
+    cli_test_cmd.step.dependOn(b.getInstallStep());
+    const cli_test_step = b.step(
+        "cli-test",
+        "Run end-to-end CLI parity smoke tests",
+    );
+    cli_test_step.dependOn(&cli_test_cmd.step);
+
     // Fixture/runner verification is deliberately a separate step. `zig build
     // test` stays fast; CI can invoke `zig build fixture-test` explicitly.
     const python_tests = b.addSystemCommand(&.{

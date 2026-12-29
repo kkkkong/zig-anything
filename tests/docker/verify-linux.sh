@@ -4,8 +4,8 @@
 # Runs in a fresh Ubuntu 24.04 container (or native Ubuntu CI):
 #   - pinned Zig 0.17.1 Linux archive + SHA-256
 #   - pinned tests/requirements.txt
-#   - root tests, protocol fuzzing, security tests, fixture-test, static checks,
-#     gate matrix, and hang E2E
+#   - root tests, protocol fuzzing, security tests, CLI smoke tests,
+#     fixture-test, static checks, gate matrix, and hang E2E
 #   - copies the gate evidence and recorded cases to $ARTIFACTS
 set -euxo pipefail
 
@@ -65,6 +65,7 @@ zig build test
 zig build test -Doptimize=ReleaseSafe
 zig build protocol-fuzz
 zig build security-test
+zig build cli-test
 zig build fixture-test -Dallow-hang-test=true
 
 mkdir -p "$ARTIFACTS"

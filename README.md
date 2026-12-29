@@ -41,8 +41,13 @@ too large` error, JSON nesting beyond 128 container levels is rejected with
 committed Wave 12 mutation suite (`tests/mutation_suite.py`) covers 30 injected
 port bugs with a recorded 30/30 clean-run kill in `tests/mutations/last_run.json`.
 Root `zig build fixture-test` verifies Python, the fixture, the shared core, live
-diff, seeded fuzz, record -> recorded diff, gate, and the MCP tools. The rest of
-the behavior loop is still being wired. See
+diff, seeded fuzz, record -> recorded diff, gate, and the MCP tools. Wave 15
+adds CLI parity for `analyze`, `report`, `map`, and `rules` (same tool functions
+and MCP-shaped JSON envelopes, exit codes 0/1/2, `--help` on those four
+subcommands); `zig build cli-test`
+runs `tests/cli_smoke.mjs` for those commands and legacy CLI output. Other
+implemented tools (`record`, `lock`, `diff`, `bench`, `fuzz`, `gate`) remain
+MCP-only, and the rest of the behavior loop is still being wired. See
 [`docs/scaffold.md`](docs/scaffold.md),
 [`fixtures/slugify/README.md`](fixtures/slugify/README.md), and
 [`fixtures/slugify/runner/README.md`](fixtures/slugify/runner/README.md).
@@ -193,7 +198,7 @@ newline-delimited JSON-RPC 2.0, stdout reserved for protocol messages, logs on s
 |---|---:|---:|---|
 | `doctor` | no | no | Check Zig, stdlib, platform, workspace, sandbox tier, and protocol. **Implemented.** |
 | `zig_api` | no | no | Query the installed Zig 0.17.1 stdlib for exact signatures/docs. **Implemented.** |
-| `analyze` | no | no | Units, exports, risks, dependencies, port order, `start_here`. |
+| `analyze` | no | no | Units, exports, risks, dependencies, port order, `start_here`. **Implemented (static Python scanner; MCP + CLI).** |
 | `profile` | yes | no | Hot functions, callers, batching advice, "don't port this" signals. |
 | `bridge` | no | yes | Scaffold a Zig unit and its host wrapper. Never overwrites. |
 | `record` | yes | yes | Record the original's behavior into `cases.jsonl`. **Implemented (existing cases only).** |
@@ -203,13 +208,14 @@ newline-delimited JSON-RPC 2.0, stdout reserved for protocol messages, logs on s
 | `bench` | yes | no | Original vs port, per call and batched, with a verdict. **Implemented (unverified timing; opt-in `verify:true` checks live outputs with diff semantics).** |
 | `gate` | yes | yes | Definition of done and evidence bundle. **Implemented (recorded + kept-fuzz + tamper lock + static format/memory/oop/safety/api-surface/cheat-runtime/cheat-literals/cheat-tests + Debug/ReleaseSafe build-test matrix; deterministic pass/fail `evidence/gate.json`, 19 checks).** |
 | `enable` / `disable` | no | yes | Reversible switch between original and port. |
-| `report` | yes | yes | `REPORT.md`, `card.svg`, `EVIDENCE.json`. |
-| `map` | no | optional | The whole port at a glance; detects stale recordings. |
-| `rules` | no | optional | Project-specific rules learned from corrections. |
+| `report` | no | yes | `REPORT.md`, `card.svg`, `EVIDENCE.json` from existing evidence. **Implemented (MCP + CLI).** |
+| `map` | no | optional | The whole port at a glance; detects stale recordings. **Implemented (MCP + CLI).** |
+| `rules` | no | optional | Project-specific rules learned from corrections. **Implemented (MCP + CLI).** |
 
-`doctor`, `zig_api`, `record`, `lock`, `diff`, `bench`, `fuzz`, and `gate` are
-implemented. They resolve the registry units `slugify`, `echo`, `echo-bool`, and
-`echo-float`. Fuzz generates
+`doctor`, `zig_api`, `analyze`, `record`, `lock`, `diff`, `bench`, `fuzz`,
+`gate`, `report`, `map`, and `rules` are implemented over MCP; `analyze`,
+`report`, `map`, and `rules` also have CLI subcommands (Wave 15). They resolve
+the registry units `slugify`, `echo`, `echo-bool`, and `echo-float`. Fuzz generates
 seeded strings/int/bool/float as configured by the unit, across rounds, performs
 a bounded string shrink, prunes temp files, and supports
 `keep=none|mismatch|all`. Gate checks recorded cases plus the optional kept-fuzz
@@ -239,6 +245,8 @@ zig build -Doptimize=ReleaseSafe
 zig build test
 zig build protocol-test
 zig build protocol-fuzz  # Python deterministic malformed-MCP probes
+zig build security-test  # Wave 14 security hardening probes
+zig build cli-test       # Wave 15 CLI parity smoke (Node stdlib only)
 zig build fixture-test   # Python + fixture + core + fuzz/record/diff/gate checks
 
 # check the toolchain and workspace
@@ -247,13 +255,20 @@ zig build fixture-test   # Python + fixture + core + fuzz/record/diff/gate check
 # query the pinned stdlib
 ./zig-out/bin/zig-anything zig-api --symbol std.heap.ArenaAllocator
 
+# CLI parity subcommands print the same JSON envelope as MCP structuredContent
+./zig-out/bin/zig-anything analyze --root fixtures/slugify --lang python
+./zig-out/bin/zig-anything report --root . --unit slugify --out out/report
+./zig-out/bin/zig-anything map --root . --check
+./zig-out/bin/zig-anything rules --root . --add "Keep error codes stable"
+
 # run the MCP server over stdio
 ./zig-out/bin/zig-anything mcp
 ```
 
 On Windows the binary is `zig-out\bin\zig-anything.exe`. If Zig 0.17.1 is not on
 `PATH`, set `ZIG_EXE` to its executable before running `doctor` or `zig_api`.
-`protocol-test` requires Node.js (the smoke test is `tests/protocol_smoke.mjs`).
+`protocol-test` and `cli-test` require Node.js (the smoke tests are
+`tests/protocol_smoke.mjs` and `tests/cli_smoke.mjs`).
 `protocol-fuzz` requires Python 3 (stdlib only). `fixture-test` also requires
 Node.js and Python's `jsonschema` package. On Ubuntu/Debian:
 
@@ -543,11 +558,12 @@ from the repository. That is the job. Treat it like running an unknown test suit
 - Tool file paths go through the shared realpath path jail (with known
   residuals), and destructive overwrites back up to `<target>.bak`.
 - Runner failure messages/stderr tails, MCP error envelopes, gate failure
-  evidence, and CLI `doctor`/`zig-api` failures are pattern-redacted to
-  `[REDACTED:<kind>]` placeholders for common tokens and credentials. Case
-  inputs/outputs, successful gate evidence fields, and successful tool data are
-  **not** scanned or rewritten; the standalone fixture runner is a separate
-  harness outside server redaction scope.
+  evidence, CLI `doctor`/`zig-api` failures, and Wave 15 CLI
+  `analyze`/`report`/`map`/`rules` failure envelopes and usage-error stderr
+  lines are pattern-redacted to `[REDACTED:<kind>]` placeholders for common
+  tokens and credentials. Case inputs/outputs, successful gate evidence fields,
+  and successful tool data are **not** scanned or rewritten; the standalone
+  fixture runner is a separate harness outside server redaction scope.
 - Safe defaults, trust, sandbox tiers, and case scrubbing in
   [`docs/architecture.md`](docs/architecture.md#10-security-model) describe the
   target design, not this scaffold.

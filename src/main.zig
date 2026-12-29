@@ -1,5 +1,6 @@
 const std = @import("std");
 const mcp = @import("mcp.zig");
+const cli = @import("cli.zig");
 const tool = @import("tool.zig");
 const tools = @import("tools.zig");
 const doctor = @import("doctor.zig");
@@ -8,6 +9,7 @@ const version = @import("version.zig");
 const secret_redact = @import("secret_redact.zig");
 
 test {
+    _ = @import("cli.zig");
     _ = @import("mcp.zig");
     _ = @import("tool.zig");
     _ = @import("tools.zig");
@@ -57,8 +59,106 @@ pub fn main(init: std.process.Init) !void {
     if (std.mem.eql(u8, command, "help") or std.mem.eql(u8, command, "--help")) {
         return printUsage(init);
     }
+    if (cli.commandFromName(command)) |cli_command| {
+        return runCliTool(init, &args_it, cli_command);
+    }
 
-    try printUsage(init);
+    return cliUsageErrorAndExit(
+        init,
+        "zig-anything: unknown command or flag '{s}' (use 'zig-anything help')",
+        .{command},
+    );
+}
+
+fn runCliTool(
+    init: std.process.Init,
+    args_it: *std.process.Args.Iterator,
+    command: cli.Command,
+) !void {
+    const arena = init.arena.allocator();
+    var tokens: std.array_list.Managed([]const u8) = .init(arena);
+    while (args_it.next()) |arg| try tokens.append(arg);
+
+    const parsed = try cli.parse(arena, command, tokens.items);
+    switch (parsed) {
+        .help => try printCliHelp(init, command),
+        .usage_error => |message| try cliUsageErrorAndExit(init, "{s}", .{message}),
+        .args => |args| try runCliDefinition(init, arena, command, args),
+    }
+}
+
+fn runCliDefinition(
+    init: std.process.Init,
+    arena: std.mem.Allocator,
+    command: cli.Command,
+    args: std.json.Value,
+) !void {
+    const definition = tools.find(command.name()) orelse return error.UnknownCliTool;
+    var context = tool.Context{
+        .arena = arena,
+        .gpa = init.gpa,
+        .io = init.io,
+        .environ_map = init.environ_map,
+        .tool_count = tools.all.len,
+    };
+    const outcome = definition.run(&context, args) catch |err| {
+        return emitCliToolFailure(init, arena, .{
+            .code = "ZA_E_INTERNAL",
+            .message = "tool failed unexpectedly",
+            .hint = @errorName(err),
+            .retryable = false,
+        });
+    };
+    switch (outcome) {
+        .ok => |success| {
+            const envelope = try cli.successEnvelope(arena, success);
+            try printJsonValue(init, envelope);
+        },
+        .fail => |failure| {
+            return emitCliToolFailure(init, arena, failure);
+        },
+    }
+}
+
+fn emitCliToolFailure(init: std.process.Init, arena: std.mem.Allocator, failure: tool.Failure) !void {
+    const envelope = try cli.failureEnvelope(arena, failure);
+    try printJsonValue(init, envelope);
+    std.process.exit(1);
+}
+
+fn printJsonValue(init: std.process.Init, value: std.json.Value) !void {
+    var buffer: [64 * 1024]u8 = undefined;
+    var out = std.Io.File.stdout().writer(init.io, &buffer);
+    try std.json.Stringify.value(value, .{ .whitespace = .indent_2 }, &out.interface);
+    try out.interface.writeByte('\n');
+    try out.flush();
+}
+
+fn printCliHelp(init: std.process.Init, command: cli.Command) !void {
+    var buffer: [8192]u8 = undefined;
+    var out = std.Io.File.stdout().writer(init.io, &buffer);
+    const text = cli.helpText(command);
+    try out.interface.writeAll(text);
+    if (text.len == 0 or text[text.len - 1] != '\n') try out.interface.writeByte('\n');
+    try out.flush();
+}
+
+fn cliUsageErrorMessage(
+    arena: std.mem.Allocator,
+    comptime format: []const u8,
+    args: anytype,
+) ![]const u8 {
+    const message = try std.fmt.allocPrint(arena, format, args);
+    return try secret_redact.redact(arena, message);
+}
+
+fn cliUsageErrorAndExit(init: std.process.Init, comptime format: []const u8, args: anytype) !void {
+    const message = try cliUsageErrorMessage(init.arena.allocator(), format, args);
+    var buffer: [4096]u8 = undefined;
+    var err_out = std.Io.File.stderr().writer(init.io, &buffer);
+    try err_out.interface.writeAll(message);
+    try err_out.interface.writeByte('\n');
+    try err_out.flush();
     std.process.exit(2);
 }
 
@@ -244,7 +344,13 @@ fn printUsage(init: std.process.Init) !void {
     try printLine(init, "  zig-anything mcp                 MCP server over stdio", .{});
     try printLine(init, "  zig-anything doctor [--root .]   Check Zig and workspace health", .{});
     try printLine(init, "  zig-anything zig-api --symbol NAME | --query TEXT", .{});
+    try printLine(init, "  zig-anything analyze --root PATH [options]", .{});
+    try printLine(init, "  zig-anything report --root PATH --unit UNIT [options]", .{});
+    try printLine(init, "  zig-anything map [--root PATH] [--write] [--check]", .{});
+    try printLine(init, "  zig-anything rules --root PATH [--add TEXT]...", .{});
     try printLine(init, "  zig-anything version", .{});
+    try printLine(init, "  zig-anything help", .{});
+    try printLine(init, "  use '<tool-command> --help' for analyze/report/map/rules flags", .{});
     try printLine(init, "", .{});
     try printLine(init, "Environment:", .{});
     try printLine(init, "  ZIG_EXE=/path/to/zig  override the Zig executable", .{});
@@ -270,4 +376,28 @@ test "CLI failure object redacts secrets in message and hint" {
         "DB_PASSWORD=[REDACTED:credential]",
         tool.getString(obj, "hint").?,
     );
+}
+
+test "CLI usage error messages redact secrets and stay one line" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const global_message = try cliUsageErrorMessage(
+        arena,
+        "zig-anything: unknown command or flag '{s}' (use 'zig-anything help')",
+        .{"--token=ghp_ABCDEFGHIJKLMNOPQRST123456"},
+    );
+    try std.testing.expect(std.mem.indexOf(u8, global_message, "[REDACTED:github_token]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, global_message, "ghp_ABCDEFGHIJKLMNOPQRST123456") == null);
+    try std.testing.expect(std.mem.indexOfScalar(u8, global_message, '\n') == null);
+
+    const parser_message = try cliUsageErrorMessage(
+        arena,
+        "zig-anything analyze: {s}",
+        .{"invalid integer for --max-units: 'password=CLI_PROBE_SECRET_1234'"},
+    );
+    try std.testing.expect(std.mem.indexOf(u8, parser_message, "[REDACTED:credential]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, parser_message, "CLI_PROBE_SECRET_1234") == null);
+    try std.testing.expect(std.mem.indexOfScalar(u8, parser_message, '\n') == null);
 }

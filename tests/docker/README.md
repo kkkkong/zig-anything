@@ -14,6 +14,10 @@ It:
 - runs `zig build security-test` (real-binary MCP checks for runner/error secret
   redaction across all eight synthetic secret kinds, `doctor` sandbox/trust
   honesty, and malicious README prompt-injection sanity; temp workspaces only)
+- runs `zig build cli-test` (`tests/cli_smoke.mjs`: CLI parity for `analyze`,
+  `report`, `map`, and `rules`, envelope/exit-code discipline, help/usage
+  validation, MCP data parity, and legacy `version`/`doctor`/`zig-api` checks;
+  temp workspaces only)
 - runs `zig build fixture-test -Dallow-hang-test=true`
 - gates the committed `slugify`, `echo`, and `echo-bool` fixtures (19 checks each)
 - copies `gate.json`, `cases.recorded.jsonl`, and kept fuzz cases to `$ARTIFACTS`
