@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zig-anything.dev/schemas/profile.result.schema.json",
+  "title": "profile tool data",
+  "description": "Python cProfile hot-function ranking for a workload run in a child process, inside the standard tool-result envelope. Repository-relative files use forward slashes; non-repository frames use <stdlib>, <built-in>, <frozen ...>, or similar placeholders.",
+  "type": "object",
+  "required": ["lang", "workload", "hot", "signals", "pick"],
+  "additionalProperties": false,
+  "properties": {
+    "lang": { "const": "python" },
+    "workload": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string" }
+    },
+    "hot": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "function",
+          "file",
+          "line",
+          "inclusive_ms",
+          "self_ms",
+          "calls",
+          "callers",
+          "advice",
+          "portable"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "function": { "type": "string", "minLength": 1 },
+          "file": { "type": "string", "minLength": 1 },
+          "line": { "type": "integer", "minimum": 0 },
+          "inclusive_ms": { "type": "number", "minimum": 0 },
+          "self_ms": { "type": "number", "minimum": 0 },
+          "calls": { "type": "integer", "minimum": 0 },
+          "callers": { "type": "array", "items": { "type": "string" } },
+          "advice": { "type": "string", "minLength": 1 },
+          "portable": { "type": "boolean" }
+        }
+      }
+    },
+    "signals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "type": "string", "minLength": 1 },
+          "share": { "type": "number", "minimum": 0, "maximum": 1 },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "pick": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["function", "why"],
+          "additionalProperties": false,
+          "properties": {
+            "function": { "type": "string", "minLength": 1 },
+            "why": { "type": "string", "minLength": 1 },
+            "batch": { "type": ["string", "null"], "minLength": 1 }
+          }
+        }
+      ]
+    }
+  }
+}

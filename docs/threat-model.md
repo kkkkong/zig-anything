@@ -45,15 +45,33 @@ pattern-redacted; case inputs/outputs and generated files are not.
 ### 4.1 Malicious or compromised repository / driver code
 
 **Capability:** A repository can point a unit driver at arbitrary executables
-through `original_argv`/unit configuration. When an exec tool runs, that
-process can do anything the server user can do: read arbitrary files
-(including `~/.ssh`, browser profiles, cloud credentials), write anywhere,
-spawn children, open network connections, mine, or fork-bomb.
+through `original_argv`/unit configuration, and `profile` executes a supplied
+Python workload (`script`, `-m module`, or `-c code`) as repository code. When
+an exec tool runs, that process can do anything the server user can do: read
+arbitrary files (including `~/.ssh`, browser profiles, cloud credentials),
+write anywhere, spawn children, open network connections, mine, or fork-bomb.
 
 **Controls actually present:**
 
 - Drivers are spawned as child processes with an argv vector and **no shell**
   (`std.process.spawn`), and ports are not loaded into the server process.
+- `profile` spawns the selected Python executable with an argv vector and no
+  shell, `cwd = root`, a jailed workload script (or module/code target), a
+  300000 ms default timeout, 1 MiB stdout/stderr caps, process-tree kill via
+  the same supervised command runner, and strict executable-basename validation
+  (`python`, `python<digits>[.<digits>][.exe]`; `python3evil`/`python-config`
+  rejected). The stdlib-only cProfile helper is written into the temp directory
+  and run as a script from there (not via `python -c`), so repo-root files
+  cannot shadow its imports; before the workload it removes the helper
+  directory from `sys.path` and resets `sys.path`/`sys.argv` for normal script
+  (script directory first), `-m` (root/cwd first), or `-c` (`""` first,
+  `sys.argv[0] = "-c"`) semantics. Its helper script and cProfile stats JSON
+  live in a unique `za-profile-*` directory under the system temp directory
+  (outside the workspace): POSIX creates the directory `0700` (umask-masked)
+  and writes helper/stats `0600`; Windows uses the per-user temp ACL. The
+  directory is removed on success, failure, and timeout; no repository files
+  are written. Non-Python commands, script escapes, `allow_network: true`, and
+  unsupported languages are rejected with `ZA_E_USAGE`.
 - Wall-clock deadlines (`timeout_ms` / gate budgets), stdout/stderr size caps,
   and process-tree termination (Windows Job Object with
   `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; POSIX process group kill). On Windows,
@@ -77,7 +95,10 @@ spawn children, open network connections, mine, or fork-bomb.
 - No trust store or trust gating: exec tools are callable regardless of
   `workspace.trusted`, and no repository is stopped for being untrusted.
 - No temporary workspace isolation; tools operate in the workspace and write
-  artifacts there (`.zig-anything/tmp/...`, cases, evidence).
+  artifacts there (`.zig-anything/tmp/...`, cases, evidence). `profile` uses
+  only a system-temp stats/helper directory outside the repo (`0700`/`0600` on
+  POSIX, removed on every path), but the workload still runs with the server
+  user's full filesystem/network access (no sandbox).
 - No audit log.
 
 **Operational requirement:** only run exec tools against repositories and
@@ -90,7 +111,8 @@ sensitive paths, and no network. The server does not enforce this for you.
 **Controls actually present:**
 
 - The shared path jail (`src/path_jail.zig`) is used by tool input/output
-  paths (`record`, `report`, `map`, `rules`, unit resolver, `analyze` root):
+  paths (`record`, `report`, `map`, `rules`, `profile` root/script, unit
+  resolver, `analyze` root):
   canonical root with realpath, lexical containment before filesystem lookup,
   ancestor realpath check for escaping symlinks/junctions, final-symlink
   rejection, and writes through opened directory handles. Escapes return
@@ -182,20 +204,37 @@ invalid UTF-8). It is applied to:
   failure skips evidence writing instead of persisting raw text. `report`
   bundles that embed the gate document inherit the redacted evidence.
 - **CLI failures**: `src/main.zig` `printOutcome` redacts failure `message` and
-  `hint` before printing legacy CLI `doctor`/`zig-api` JSON; Wave 15
+  `hint` before printing legacy CLI `doctor`/`zig-api` JSON; Wave 15/16
   `cli.failureEnvelope` (`src/cli.zig`) applies the same `secret_redact`
   redaction to failure envelopes from the tool-backed CLI subcommands
-  `analyze`, `report`, `map`, and `rules`. Success envelopes/data are
-  untouched, argv/usage errors are stderr-only exit 2 lines that also pass
+  `analyze`, `profile`, `report`, `map`, and `rules`. Success envelopes/data
+  are untouched, argv/usage errors are stderr-only exit 2 lines that also pass
   through `secret_redact` before printing (malformed values/unknown flag tokens
-  containing recognized secrets show placeholders, never raw), and tool
-  failures exit 1 after printing the redacted envelope. Value-taking flags
-  reject a following `--...` token as a missing value (exit 2, no side effects)
-  rather than consuming another flag.
+  containing recognized secrets show placeholders, never raw), and control
+  bytes (`<0x20`, `0x7f`) are escaped (`\n`/`\r`/`\t`/`\xNN`) so stderr is one
+  line with no raw CR/LF/ESC/ANSI bytes. Tool failures exit 1 after printing
+  the redacted envelope. Value-taking flags reject a following `--...` token
+  as a missing value (exit 2, no side effects) rather than consuming another
+  flag; the one exception is `profile --command=ARG`, which appends `ARG`
+  verbatim as an exact workload argv item (for values starting with `--` or
+  empty strings). Other `--flag=value` forms remain unknown flags.
+- **Profile workload failures**: `src/profile_tool.zig` redacts failure
+  `message`, `hint`, and the last 4096 bytes of workload stderr. The profile
+  temp directory, stats JSON path, and helper path are replaced with
+  `<profile-temp>`, `<profile-temp>/profile.json`, and
+  `<profile-temp>/profile_helper.py` first, then `path_jail.redactPaths`
+  replaces root and an absolute `command[0]` interpreter path with
+  `<root>`/`<interpreter>` and `secret_redact`
+  redacts recognized secrets. Missing-root validation errors show `<root>`
+  instead of echoing the raw root, and missing-script errors show
+  `<root>/<relative-path>`; child stdout is never returned in success data,
+  and the temp directory/helper/stats are removed on all paths (POSIX
+  `0700`/`0600`, Windows per-user temp ACL).
 - **Not redacted:** successful tool `structuredContent`/summary data (including
-  successful `analyze`/`report`/`map`/`rules` CLI envelopes),
-  recorded case inputs/outputs, successful gate evidence fields, `analyze`
-  result data, general case/report files, or arbitrary log/audit surfaces. The
+  successful `analyze`/`profile`/`report`/`map`/`rules` CLI envelopes),
+  recorded case inputs/outputs, successful gate evidence fields, `analyze` or
+  `profile` result data, general case/report files, or arbitrary log/audit
+  surfaces. The
   standalone fixture runner under `fixtures/slugify/runner` is a separate
   harness whose own diagnostics are not redacted by the server. Successful data
   is deliberately untouched by the error redactor; scanning case data is a

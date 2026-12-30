@@ -3,6 +3,7 @@ const tool = @import("tool.zig");
 const doctor = @import("doctor.zig");
 const zig_api = @import("zig_api.zig");
 const analyze_tool = @import("analyze_tool.zig");
+const profile_tool = @import("profile_tool.zig");
 const record_tool = @import("record_tool.zig");
 const lock_tool = @import("lock_tool.zig");
 const diff_tool = @import("diff_tool.zig");
@@ -89,6 +90,30 @@ pub const all = [_]tool.Tool{
         \\}
         ,
         .run = analyze_tool.run,
+    },
+    .{
+        .name = "profile",
+        .title = "Profile hot functions",
+        .description = "Run a Python workload under cProfile in a supervised child process (argv, no shell) and rank hot functions by inclusive time. Executes repository code, so use only a trusted workspace; no OS sandbox, network policy, or environment scrubbing is provided by the scaffold. Python only in v0.1; cProfile stats use a temporary file outside the workspace that is removed on success, failure, and timeout. No repository files are written.",
+        .read_only = false,
+        .destructive = false,
+        .idempotent = false,
+        .open_world = true,
+        .input_schema =
+        \\{
+        \\  "type": "object",
+        \\  "required": ["root", "command"],
+        \\  "properties": {
+        \\    "root": { "type": "string" },
+        \\    "command": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "argv, no shell" },
+        \\    "lang": { "type": "string", "default": "auto" },
+        \\    "timeout_ms": { "type": "integer", "minimum": 1, "maximum": 3600000, "default": 300000 },
+        \\    "allow_network": { "type": "boolean", "default": false }
+        \\  },
+        \\  "additionalProperties": false
+        \\}
+        ,
+        .run = profile_tool.run,
     },
     .{
         .name = "record",
@@ -333,6 +358,11 @@ test "tool registry is well formed" {
     try std.testing.expect(!find("analyze").?.destructive);
     try std.testing.expect(find("analyze").?.idempotent);
     try std.testing.expect(!find("analyze").?.open_world);
+    try std.testing.expect(find("profile") != null);
+    try std.testing.expect(!find("profile").?.read_only);
+    try std.testing.expect(!find("profile").?.destructive);
+    try std.testing.expect(!find("profile").?.idempotent);
+    try std.testing.expect(find("profile").?.open_world);
     try std.testing.expect(find("record") != null);
     try std.testing.expect(!find("record").?.read_only);
     try std.testing.expect(find("record").?.destructive);

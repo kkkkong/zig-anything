@@ -28,12 +28,15 @@ api-surface/cheat-runtime/cheat-literals/cheat-tests scans, optional kept-fuzz
 replay, and evidence output (19 checks by default). Wave 15 ships CLI parity for
 `analyze`, `report`, `map`, and `rules`: they call the same tool functions as MCP
 and print MCP `structuredContent`-shaped JSON envelopes with exit codes 0/1/2,
-subcommand `--help` (on those four commands), redacted failure/usage-error
-output, and `zig build cli-test` E2E coverage.
-Remaining CLI work (not shipped yet): tool-backed `record`, `lock`, `diff`,
-`bench`, `fuzz`, `gate`, `profile`, `bridge`, `enable`/`disable`, `go`, `shadow`,
-`app_*`, and `package`, plus CLI-only `setup`, `trust`, `untrust`, `migrate`,
-and `self-check`. The rest of the loop is not wired yet. See
+subcommand `--help`, redacted failure/usage-error output, and `zig build
+cli-test` E2E coverage. Wave 16 adds the Python `cProfile` `profile` tool over
+MCP and as a CLI subcommand (hot-function ranking, portable outermost pick,
+temp-stats cleanup, `schemas/profile.result.schema.json`) and escapes control
+bytes in usage-error stderr. Remaining CLI work (not shipped yet): tool-backed
+`record`, `lock`, `diff`, `bench`, `fuzz`, `gate`, `bridge`, `enable`/`disable`,
+`go`, `shadow`, `app_*`, and `package`, plus CLI-only `setup`, `trust`,
+`untrust`, `migrate`, and `self-check`. The rest of the loop is not wired yet.
+See
 [`docs/scaffold.md`](scaffold.md),
 [`fixtures/slugify/README.md`](../fixtures/slugify/README.md), and
 [`fixtures/slugify/runner/README.md`](../fixtures/slugify/runner/README.md).
@@ -127,7 +130,8 @@ Deliverables:
   examples, exception → error union/result union mapping, and the `oop` gate
   check.
 - `profile` for Python: run a workload under `cProfile`, rank inclusive time, and
-  pick the first portable hot function.
+  pick the first portable hot function. **Done (Wave 16, Python/cProfile only;
+  MCP + CLI; signals empty and batch `null` in scaffold).**
 - `record`, `diff`, `fuzz` (seed + shrink), `bench` (per-call), `gate`
   (build/test/memory/OOP/safety/API surface+version/replay/fuzz/coverage/stale/
   tamper/cheat).
@@ -497,7 +501,9 @@ Adoption metrics (after release):
     arena, and leak fixtures; 30 mutations.
 15. **C adapter**: `zig cc`, clang AST, direct ABI, UBSan recording.
 16. **Batch API**: Python first, then C; benchmark harness.
-17. **`profile` + `go`**: Python/Node profilers, hot-path pick, agent handoff.
+17. **`profile` + `go`**: Python `cProfile` `profile` tool/CLI done in Wave 16;
+    remaining: Node/C profilers, richer signals/batching advice, and `go`
+    orchestration/agent handoff.
 
 ---
 

@@ -28,7 +28,7 @@ const allowHangTest = process.argv.includes("--allow-hang-test")
 
 const child = spawn(binary, ["mcp"], {
   stdio: ["pipe", "pipe", "pipe"],
-  env: process.env,
+  env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
 });
 
 let stderr = "";
@@ -455,6 +455,44 @@ try {
     analyzeTool?.annotations?.openWorldHint === false,
     "analyze openWorldHint should be false",
   );
+  assert(names.includes("profile"), "tools/list missing profile");
+  const profileTool = tools.find((tool) => tool.name === "profile");
+  assert(profileTool, "tools/list missing profile tool entry");
+  assert(typeof profileTool?.description === "string" && profileTool.description.length > 0, "profile description missing");
+  assert(profileTool?.annotations?.readOnlyHint === false, "profile readOnlyHint should be false");
+  assert(profileTool?.annotations?.destructiveHint === false, "profile destructiveHint should be false");
+  assert(profileTool?.annotations?.idempotentHint === false, "profile idempotentHint should be false");
+  assert(profileTool?.annotations?.openWorldHint === true, "profile openWorldHint should be true");
+  assert(profileTool?.inputSchema?.type === "object", "profile inputSchema type mismatch");
+  assert(
+    JSON.stringify(profileTool?.inputSchema?.required ?? []) === JSON.stringify(["root", "command"]),
+    `profile required fields mismatch: ${JSON.stringify(profileTool?.inputSchema?.required)}`,
+  );
+  assert(profileTool?.inputSchema?.properties?.root?.type === "string", "profile root schema mismatch");
+  assert(
+    profileTool?.inputSchema?.properties?.command?.type === "array" &&
+      profileTool?.inputSchema?.properties?.command?.items?.type === "string" &&
+      profileTool?.inputSchema?.properties?.command?.minItems === 1,
+    "profile command schema mismatch",
+  );
+  assert(
+    profileTool?.inputSchema?.properties?.lang?.type === "string" &&
+      profileTool?.inputSchema?.properties?.lang?.default === "auto",
+    "profile lang schema/default mismatch",
+  );
+  assert(
+    profileTool?.inputSchema?.properties?.timeout_ms?.type === "integer" &&
+      profileTool?.inputSchema?.properties?.timeout_ms?.default === 300000 &&
+      profileTool?.inputSchema?.properties?.timeout_ms?.minimum === 1 &&
+      profileTool?.inputSchema?.properties?.timeout_ms?.maximum === 3600000,
+    "profile timeout_ms schema mismatch",
+  );
+  assert(
+    profileTool?.inputSchema?.properties?.allow_network?.type === "boolean" &&
+      profileTool?.inputSchema?.properties?.allow_network?.default === false,
+    "profile allow_network schema mismatch",
+  );
+  assert(profileTool?.inputSchema?.additionalProperties === false, "profile schema should reject additionalProperties");
   assert(
     lockTool?.inputSchema?.properties?.targets?.type === "array",
     "lock schema missing targets",
@@ -1031,6 +1069,9 @@ def risky(
     const featureRootD = fs.mkdtempSync(path.join(os.tmpdir(), "za-feature-d-"));
     const featureRootE = fs.mkdtempSync(path.join(os.tmpdir(), "za-feature-e-"));
     const featureRulesRoot = fs.mkdtempSync(path.join(os.tmpdir(), "za-feature-rules-"));
+    const featureProfileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "za-feature-profile-"));
+    const featureProfileOutside = fs.mkdtempSync(path.join(os.tmpdir(), "za-feature-profile-outside-"));
+    const featureProfileShadowRoot = fs.mkdtempSync(path.join(os.tmpdir(), "za-feature-profile-shadow-"));
     const featurePortName = process.platform === "win32" ? "slugify-port.exe" : "slugify-port";
     const featureEchoPortName = process.platform === "win32" ? "echo-port.exe" : "echo-port";
     const populateFeatureWorkspace = (root) => {
@@ -1095,6 +1136,26 @@ def risky(
           `feature schema failed for ${label}: ${schemaCheck.stdout}${schemaCheck.stderr}`,
         );
         console.log(`feature schema: ${schemaCheck.stdout.trim()}`);
+      };
+      const featureValidateProfile = (label, data) => {
+        featureSchemaIndex += 1;
+        const dataPath = path.join(featureSchemaDir, `profile-${featureSchemaIndex}.json`);
+        fs.writeFileSync(dataPath, JSON.stringify(data, null, 2) + "\n");
+        const schemaCheck = spawnSync(
+          pythonExe,
+          [
+            "tests/validate_profile.py",
+            "schemas/profile.result.schema.json",
+            dataPath,
+            label,
+          ],
+          { cwd: process.cwd(), encoding: "utf8" },
+        );
+        assert(
+          schemaCheck.status === 0,
+          `profile schema failed for ${label}: ${schemaCheck.stdout}${schemaCheck.stderr}`,
+        );
+        console.log(`profile schema [${label}]: ${schemaCheck.stdout.trim()}`);
       };
       const featureCall = async (label, toolName, args) => {
         const response = await request("tools/call", { name: toolName, arguments: args });
@@ -1844,6 +1905,844 @@ def risky(
         ),
         `unit_tool missing cases should redact root: ${JSON.stringify(featureMissingCasesError)}`,
       );
+
+      // profile: Python cProfile E2E in a temp workspace (no committed fixture changes).
+      {
+        const profileSample = [
+          "def helper(n):",
+          "    total = 0",
+          "    for i in range(n):",
+          "        total += i * i",
+          "    return total",
+          "",
+          "def compute(n):",
+          "    total = 0",
+          "    for i in range(n):",
+          "        total += helper(40)",
+          "    return total",
+          "",
+        ].join("\n");
+        const profileBench = [
+          "import json",
+          "import sys",
+          "import sample",
+          "import test_extra",
+          "",
+          "def main():",
+          "    iterations = int(sys.argv[1]) if len(sys.argv) > 1 else 250",
+          "    total = 0",
+          "    for _ in range(iterations):",
+          "        total += sample.compute(20)",
+          "        total += test_extra.exercise(5)",
+          "    json.dumps({\"total\": total})",
+          "",
+          "if __name__ == \"__main__\":",
+          "    main()",
+          "",
+        ].join("\n");
+        const profileModbench = [
+          "import sample",
+          "",
+          "for _ in range(120):",
+          "    sample.compute(10)",
+          "",
+        ].join("\n");
+        const profileTestExtra = [
+          "def exercise(n):",
+          "    total = 0",
+          "    for i in range(n):",
+          "        total += i",
+          "    return total",
+          "",
+        ].join("\n");
+        const manyLines = [];
+        for (let index = 0; index < 115; index += 1) {
+          const name = `f${String(index).padStart(3, "0")}`;
+          manyLines.push(`def ${name}(value):`, "    return value + 1", "");
+        }
+        manyLines.push("def main():", "    total = 0", "    for _ in range(3):");
+        for (let index = 0; index < 115; index += 1) {
+          const name = `f${String(index).padStart(3, "0")}`;
+          manyLines.push(`        total += ${name}(${index})`);
+        }
+        manyLines.push(
+          "    return total",
+          "",
+          "if __name__ == \"__main__\":",
+          "    main()",
+          "",
+        );
+        const profilePkgRun = [
+          "import helper",
+          "",
+          "def main():",
+          "    total = 0",
+          "    for _ in range(40):",
+          "        total += helper.compute(20)",
+          "    return total",
+          "",
+          "if __name__ == \"__main__\":",
+          "    main()",
+          "",
+        ].join("\n");
+        const profileVendorLib = [
+          "def vend(n):",
+          "    total = 0",
+          "    for i in range(n):",
+          "        total += i * 3",
+          "    return total",
+          "",
+        ].join("\n");
+        const profileVendorWorkload = [
+          "import sample",
+          "import vendor.lib",
+          "",
+          "def main():",
+          "    total = 0",
+          "    for _ in range(120):",
+          "        total += vendor.lib.vend(60)",
+          "        total += sample.compute(2)",
+          "    return total",
+          "",
+          "if __name__ == \"__main__\":",
+          "    main()",
+          "",
+        ].join("\n");
+        const profileRedactWorkload = [
+          "import sys",
+          "",
+          "def main():",
+          "    for index in (1, 2):",
+          "        if len(sys.orig_argv) > index:",
+          "            sys.stderr.write(sys.orig_argv[index] + \"\\n\")",
+          "    sys.stderr.write(sys.argv[0] + \"\\n\")",
+          "    sys.exit(3)",
+          "",
+          "if __name__ == \"__main__\":",
+          "    main()",
+          "",
+        ].join("\n");
+        const profileShadowPlain = [
+          "import sample",
+          "",
+          "def main():",
+          "    total = 0",
+          "    for _ in range(40):",
+          "        total += sample.compute(10)",
+          "    return total",
+          "",
+          "if __name__ == \"__main__\":",
+          "    main()",
+          "",
+        ].join("\n");
+        const profileShadowMod = [
+          "import sample",
+          "",
+          "total = 0",
+          "for _ in range(40):",
+          "    total += sample.compute(10)",
+          "",
+        ].join("\n");
+        const profileShadowCode = [
+          "import sample",
+          "total = 0",
+          "for _ in range(20):",
+          "    total += sample.compute(10)",
+          "",
+        ].join("\n");
+        fs.writeFileSync(path.join(featureProfileRoot, "sample.py"), profileSample);
+        fs.writeFileSync(path.join(featureProfileRoot, "bench.py"), profileBench);
+        fs.writeFileSync(path.join(featureProfileRoot, "modbench.py"), profileModbench);
+        fs.writeFileSync(path.join(featureProfileRoot, "test_extra.py"), profileTestExtra);
+        fs.writeFileSync(path.join(featureProfileRoot, "many.py"), manyLines.join("\n"));
+        fs.writeFileSync(
+          path.join(featureProfileRoot, "helper.py"),
+          [
+            "def compute(n):",
+            "    raise RuntimeError('root helper.py should not shadow pkg/helper.py')",
+            "",
+          ].join("\n"),
+        );
+        fs.mkdirSync(path.join(featureProfileRoot, "pkg"), { recursive: true });
+        fs.writeFileSync(
+          path.join(featureProfileRoot, "pkg", "helper.py"),
+          [
+            "def compute(n):",
+            "    total = 0",
+            "    for i in range(n):",
+            "        total += i * i",
+            "    return total",
+            "",
+          ].join("\n"),
+        );
+        fs.writeFileSync(path.join(featureProfileRoot, "pkg", "run.py"), profilePkgRun);
+        fs.mkdirSync(path.join(featureProfileRoot, "vendor"), { recursive: true });
+        fs.writeFileSync(path.join(featureProfileRoot, "vendor", "__init__.py"), "");
+        fs.writeFileSync(path.join(featureProfileRoot, "vendor", "lib.py"), profileVendorLib);
+        fs.writeFileSync(
+          path.join(featureProfileRoot, "vendor_workload.py"),
+          profileVendorWorkload,
+        );
+        fs.writeFileSync(
+          path.join(featureProfileRoot, "redact_stats_workload.py"),
+          profileRedactWorkload,
+        );
+        fs.mkdirSync(path.join(featureProfileRoot, "script-dir"));
+        fs.writeFileSync(
+          path.join(featureProfileOutside, "outside.py"),
+          "print('outside')\n",
+        );
+        for (const shadowName of ["json.py", "cProfile.py", "pstats.py", "runpy.py"]) {
+          fs.writeFileSync(
+            path.join(featureProfileShadowRoot, shadowName),
+            "raise RuntimeError('repo shadow module imported')\n",
+          );
+        }
+        fs.writeFileSync(
+          path.join(featureProfileShadowRoot, "sample.py"),
+          profileSample,
+        );
+        fs.writeFileSync(
+          path.join(featureProfileShadowRoot, "plain.py"),
+          profileShadowPlain,
+        );
+        fs.writeFileSync(
+          path.join(featureProfileShadowRoot, "modplain.py"),
+          profileShadowMod,
+        );
+        const profileShadowRootBefore = snapshotTree(featureProfileShadowRoot);
+        const profileSecretValue =
+          "CLI_PROFILE_SYNTHETIC_" +
+          createHash("sha256").update("profile-smoke-secret").digest("hex").slice(0, 10);
+        const profileSecret = `password=${profileSecretValue}`;
+        fs.writeFileSync(
+          path.join(featureProfileRoot, "fail_workload.py"),
+          [
+            "import sys",
+            `sys.stderr.write(${JSON.stringify(`${profileSecret}\n`)})`,
+            "sys.exit(3)",
+            "",
+          ].join("\n"),
+        );
+        fs.writeFileSync(
+          path.join(featureProfileRoot, "loud_workload.py"),
+          [
+            "import sys",
+            "sys.stdout.write('x' * (1024 * 1024 + 4096))",
+            "sys.stdout.flush()",
+            "",
+          ].join("\n"),
+        );
+        fs.writeFileSync(
+          path.join(featureProfileRoot, "timeout_workload.py"),
+          [
+            "import os",
+            "import subprocess",
+            "import sys",
+            "import time",
+            "",
+            "child = subprocess.Popen([sys.executable, \"-c\", \"import time; time.sleep(30)\"])",
+            "with open(\"profile-timeout.pid\", \"w\", encoding=\"utf-8\") as handle:",
+            "    handle.write(f\"{os.getpid()} {child.pid}\")",
+            "time.sleep(30)",
+            "",
+          ].join("\n"),
+        );
+        const profileRootBefore = snapshotTree(featureProfileRoot);
+        const profileTmpBefore = new Set(
+          fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith("za-profile-")),
+        );
+        const assertNoNewProfileTemps = (label) => {
+          const leftover = fs
+            .readdirSync(os.tmpdir())
+            .filter((name) => name.startsWith("za-profile-") && !profileTmpBefore.has(name));
+          assert(
+            leftover.length === 0,
+            `${label}: profile temp directories not cleaned: ${JSON.stringify(leftover)}`,
+          );
+        };
+        const profileProcessAlive = (pid) => {
+          try {
+            if (process.platform === "win32") {
+              const output = execFileSync(
+                "powershell",
+                [
+                  "-NoProfile",
+                  "-Command",
+                  `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue | Measure-Object).Count`,
+                ],
+                { encoding: "utf8" },
+              );
+              return Number(output.trim()) > 0;
+            }
+            process.kill(pid, 0);
+            try {
+              const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+              const closeParen = stat.lastIndexOf(")");
+              const state = closeParen >= 0 ? stat.slice(closeParen + 2, closeParen + 3) : "";
+              if (state === "Z" || state === "X" || state === "x") return false;
+            } catch {
+              // /proc is Linux-specific; process.kill(pid, 0) remains the fallback.
+            }
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        const profileStructure = (data) => ({
+          // cProfile timing values and which non-portable stdlib/runpy rows
+          // fall into the top-100 cutoff can jitter between runs. Compare
+          // stable portable repo rows, pick, workload, and signals instead.
+          lang: data.lang,
+          workload: data.workload,
+          signals: data.signals,
+          pickFunction: data.pick?.function ?? null,
+          batch: data.pick && Object.prototype.hasOwnProperty.call(data.pick, "batch") ? data.pick.batch : "<missing>",
+          hot: data.hot
+            .filter((row) => row.portable === true)
+            .map((row) => ({
+              function: row.function,
+              file: row.file,
+              line: row.line,
+              calls: row.calls,
+              callers: row.callers,
+              advice: row.advice,
+              portable: row.portable,
+            }))
+            .sort((left, right) =>
+              `${left.function}\n${left.file}\n${left.line}`.localeCompare(
+                `${right.function}\n${right.file}\n${right.line}`,
+              ),
+            ),
+        });
+
+        const profileRounded = (value) =>
+          typeof value === "number" &&
+          Number.isFinite(value) &&
+          value >= 0 &&
+          Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-6;
+        const profileFailureResponse = async (label, args, code) => {
+          const response = await request(
+            "tools/call",
+            { name: "profile", arguments: args },
+            60_000,
+          );
+          assert(response.result?.isError === true, `${label}: expected failure: ${textOf(response)}`);
+          const envelope = response.result?.structuredContent;
+          assert(
+            envelope?.schema_version === 1 && envelope?.ok === false,
+            `${label}: failure envelope mismatch: ${JSON.stringify(envelope)}`,
+          );
+          assert(
+            envelope?.error?.code === code,
+            `${label}: expected ${code}, got ${JSON.stringify(envelope?.error)}`,
+          );
+          return { response, envelope, error: envelope.error };
+        };
+        const assertProfileRedacted = (label, response, error, forbidden) => {
+          const text = [
+            textOf(response),
+            String(error?.message ?? ""),
+            String(error?.hint ?? ""),
+            JSON.stringify(error ?? {}),
+          ].join("\n");
+          for (const raw of forbidden) {
+            if (typeof raw !== "string" || raw.length === 0) continue;
+            for (const variant of [raw, raw.split("\\").join("/")]) {
+              const escaped = JSON.stringify(variant).slice(1, -1);
+              assert(
+                !text.includes(variant) && !text.includes(escaped),
+                `${label}: leaked raw path ${JSON.stringify(variant)} in ${JSON.stringify(text.slice(0, 600))}`,
+              );
+            }
+          }
+        };
+        const baseCommand = [pythonExe, "bench.py", "120"];
+        const baseProfile = await featureCall("profile base", "profile", {
+          root: featureProfileRoot,
+          command: baseCommand,
+        });
+        featureValidateProfile("profile base", baseProfile);
+        assert(baseProfile.lang === "python", `profile base lang mismatch: ${baseProfile.lang}`);
+        assert(
+          JSON.stringify(baseProfile.workload) === JSON.stringify(baseCommand),
+          `profile base workload mismatch: ${JSON.stringify(baseProfile.workload)}`,
+        );
+        assert(Array.isArray(baseProfile.signals) && baseProfile.signals.length === 0, "profile base signals should be []");
+        assert(
+          Array.isArray(baseProfile.hot) && baseProfile.hot.length > 0 && baseProfile.hot.length <= 100,
+          `profile base hot length invalid: ${baseProfile.hot?.length}`,
+        );
+        for (let index = 1; index < baseProfile.hot.length; index += 1) {
+          assert(
+            baseProfile.hot[index - 1].inclusive_ms >= baseProfile.hot[index].inclusive_ms,
+            `profile base hot not sorted at ${index}: ${baseProfile.hot[index - 1].inclusive_ms} < ${baseProfile.hot[index].inclusive_ms}`,
+          );
+        }
+        for (const row of baseProfile.hot) {
+          assert(profileRounded(row.inclusive_ms), `profile row inclusive_ms invalid: ${JSON.stringify(row)}`);
+          assert(profileRounded(row.self_ms), `profile row self_ms invalid: ${JSON.stringify(row)}`);
+          assert(Number.isInteger(row.calls) && row.calls >= 0, `profile row calls invalid: ${JSON.stringify(row)}`);
+          assert(Number.isInteger(row.line) && row.line >= 0, `profile row line invalid: ${JSON.stringify(row)}`);
+          assert(Array.isArray(row.callers) && row.callers.every((name) => typeof name === "string"), `profile row callers invalid: ${JSON.stringify(row)}`);
+          assert(typeof row.advice === "string" && row.advice.length > 0, `profile row advice missing: ${JSON.stringify(row)}`);
+          assert(typeof row.portable === "boolean", `profile row portable missing: ${JSON.stringify(row)}`);
+          if (row.portable) {
+            assert(
+              row.file === "sample.py" &&
+                !row.file.startsWith("<") &&
+                !path.isAbsolute(row.file) &&
+                !row.file.includes("\\") &&
+                row.file !== "bench.py",
+              `profile portable row file invalid: ${JSON.stringify(row)}`,
+            );
+          }
+        }
+        assert(baseProfile.hot.some((row) => row.portable === true), "profile base should include portable repo rows");
+        assert(baseProfile.hot.some((row) => row.portable === false), "profile base should include non-portable rows");
+        const computeRow = baseProfile.hot.find((row) => row.function === "compute" && row.file === "sample.py");
+        const helperRow = baseProfile.hot.find((row) => row.function === "helper" && row.file === "sample.py");
+        const driverRow = baseProfile.hot.find((row) => row.function === "main" && row.file === "bench.py");
+        const testExtraRow = baseProfile.hot.find((row) => row.function === "exercise" && row.file === "test_extra.py");
+        const syntheticRow = baseProfile.hot.find((row) => row.file.startsWith("<"));
+        assert(computeRow, `profile base missing compute row: ${JSON.stringify(baseProfile.hot)}`);
+        assert(helperRow, `profile base missing helper row: ${JSON.stringify(baseProfile.hot)}`);
+        assert(driverRow, `profile base missing workload driver row: ${JSON.stringify(baseProfile.hot)}`);
+        assert(testExtraRow, `profile base missing test-file row: ${JSON.stringify(baseProfile.hot)}`);
+        assert(syntheticRow, `profile base missing synthetic/stdlib row: ${JSON.stringify(baseProfile.hot)}`);
+        assert(computeRow.portable === true && computeRow.calls >= 1 && computeRow.callers.length > 0, `profile compute row invalid: ${JSON.stringify(computeRow)}`);
+        assert(helperRow.portable === true && helperRow.calls >= 1 && helperRow.callers.includes("compute"), `profile helper row invalid: ${JSON.stringify(helperRow)}`);
+        assert(driverRow.portable === false, `profile workload entry script should not be portable: ${JSON.stringify(driverRow)}`);
+        assert(testExtraRow.portable === false, `profile test file should not be portable: ${JSON.stringify(testExtraRow)}`);
+        assert(syntheticRow.portable === false, `profile synthetic frame should not be portable: ${JSON.stringify(syntheticRow)}`);
+        assert(String(computeRow.advice).includes("outermost"), `profile compute advice mismatch: ${computeRow.advice}`);
+        assert(
+          String(helperRow.advice).includes("called by a portable repo function"),
+          `profile helper advice mismatch: ${helperRow.advice}`,
+        );
+        assert(baseProfile.pick && typeof baseProfile.pick === "object", `profile base missing pick: ${JSON.stringify(baseProfile.pick)}`);
+        assert(baseProfile.pick.function === "compute", `profile base pick mismatch: ${JSON.stringify(baseProfile.pick)}`);
+        assert(
+          new RegExp(`^outermost portable function with ${computeRow.calls} calls and \\d+\\.\\d% inclusive time$`).test(
+            String(baseProfile.pick.why),
+          ),
+          `profile base pick.why mismatch: ${baseProfile.pick.why}`,
+        );
+        assert(baseProfile.pick.batch === null, `profile base pick.batch should be null: ${JSON.stringify(baseProfile.pick)}`);
+        assert(
+          JSON.stringify(snapshotTree(featureProfileRoot)) === JSON.stringify(profileRootBefore),
+          "profile base modified the workspace root",
+        );
+        assertNoNewProfileTemps("profile base");
+
+        const repeatProfile = await featureCall("profile repeat", "profile", {
+          root: featureProfileRoot,
+          command: baseCommand,
+        });
+        featureValidateProfile("profile repeat", repeatProfile);
+        assert(
+          JSON.stringify(profileStructure(repeatProfile)) === JSON.stringify(profileStructure(baseProfile)),
+          "profile repeated structural data changed (ignoring timing fields)",
+        );
+        assert(
+          JSON.stringify(snapshotTree(featureProfileRoot)) === JSON.stringify(profileRootBefore),
+          "profile repeat modified the workspace root",
+        );
+        assertNoNewProfileTemps("profile repeat");
+
+        const moduleCommand = [pythonExe, "-m", "modbench"];
+        const moduleProfile = await featureCall("profile module", "profile", {
+          root: featureProfileRoot,
+          command: moduleCommand,
+          lang: "python",
+          allow_network: false,
+        });
+        featureValidateProfile("profile module", moduleProfile);
+        assert(
+          JSON.stringify(moduleProfile.workload) === JSON.stringify(moduleCommand),
+          `profile module workload mismatch: ${JSON.stringify(moduleProfile.workload)}`,
+        );
+        assert(moduleProfile.pick?.function === "compute", `profile module pick mismatch: ${JSON.stringify(moduleProfile.pick)}`);
+        assert(moduleProfile.pick?.batch === null, `profile module pick.batch mismatch: ${JSON.stringify(moduleProfile.pick)}`);
+        assert(
+          moduleProfile.hot.some((row) => row.function === "compute" && row.file === "sample.py" && row.portable === true),
+          `profile module missing portable compute row: ${JSON.stringify(moduleProfile.hot)}`,
+        );
+        assert(
+          JSON.stringify(snapshotTree(featureProfileRoot)) === JSON.stringify(profileRootBefore),
+          "profile module modified the workspace root",
+        );
+        assertNoNewProfileTemps("profile module");
+
+        const codeCommand = [pythonExe, "-c", "print('profile-ok')"];
+        const codeProfile = await featureCall("profile -c", "profile", {
+          root: featureProfileRoot,
+          command: codeCommand,
+        });
+        featureValidateProfile("profile -c", codeProfile);
+        assert(
+          JSON.stringify(codeProfile.workload) === JSON.stringify(codeCommand),
+          `profile -c workload mismatch: ${JSON.stringify(codeProfile.workload)}`,
+        );
+        assert(codeProfile.pick === null, `profile -c should have no portable pick: ${JSON.stringify(codeProfile.pick)}`);
+        assert(Array.isArray(codeProfile.signals) && codeProfile.signals.length === 0, "profile -c signals should be []");
+        assert(
+          Array.isArray(codeProfile.hot) && codeProfile.hot.every((row) => row.portable === false),
+          `profile -c should contain no portable rows: ${JSON.stringify(codeProfile.hot)}`,
+        );
+        assert(
+          JSON.stringify(snapshotTree(featureProfileRoot)) === JSON.stringify(profileRootBefore),
+          "profile -c modified the workspace root",
+        );
+        assertNoNewProfileTemps("profile -c");
+
+        const manyProfile = await featureCall("profile top 100", "profile", {
+          root: featureProfileRoot,
+          command: [pythonExe, "many.py"],
+        });
+        featureValidateProfile("profile top 100", manyProfile);
+        assert(
+          JSON.stringify(manyProfile.workload) === JSON.stringify([pythonExe, "many.py"]),
+          `profile top 100 workload mismatch: ${JSON.stringify(manyProfile.workload)}`,
+        );
+        assert(manyProfile.hot.length === 100, `profile top 100 should cap hot at 100 rows, got ${manyProfile.hot.length}`);
+        assert(
+          manyProfile.hot.every((row) => row.portable === false),
+          `profile top 100 driver-file rows should be non-portable: ${JSON.stringify(manyProfile.hot.slice(0, 2))}`,
+        );
+        assert(manyProfile.pick === null, `profile top 100 driver-only workload should have pick null: ${JSON.stringify(manyProfile.pick)}`);
+        assert(
+          JSON.stringify(snapshotTree(featureProfileRoot)) === JSON.stringify(profileRootBefore),
+          "profile top 100 modified the workspace root",
+        );
+        assertNoNewProfileTemps("profile top 100");
+
+        const pkgCommand = [pythonExe, "pkg/run.py"];
+        const pkgProfile = await featureCall("profile subdir sibling import", "profile", {
+          root: featureProfileRoot,
+          command: pkgCommand,
+        });
+        featureValidateProfile("profile subdir sibling import", pkgProfile);
+        assert(
+          JSON.stringify(pkgProfile.workload) === JSON.stringify(pkgCommand),
+          `profile subdir sibling workload mismatch: ${JSON.stringify(pkgProfile.workload)}`,
+        );
+        const pkgComputeRow = pkgProfile.hot.find(
+          (row) => row.function === "compute" && row.file === "pkg/helper.py",
+        );
+        const pkgDriverRow = pkgProfile.hot.find(
+          (row) => row.function === "main" && row.file === "pkg/run.py",
+        );
+        assert(pkgComputeRow, `profile subdir missing pkg/helper.py compute row: ${JSON.stringify(pkgProfile.hot)}`);
+        assert(pkgDriverRow, `profile subdir missing pkg/run.py driver row: ${JSON.stringify(pkgProfile.hot)}`);
+        assert(pkgComputeRow.portable === true, `profile subdir compute should be portable: ${JSON.stringify(pkgComputeRow)}`);
+        assert(pkgDriverRow.portable === false, `profile subdir driver should not be portable: ${JSON.stringify(pkgDriverRow)}`);
+        assert(pkgProfile.pick?.function === "compute", `profile subdir pick mismatch: ${JSON.stringify(pkgProfile.pick)}`);
+        assert(
+          !pkgProfile.hot.some((row) => row.file === "helper.py"),
+          `profile subdir imported root helper.py instead of sibling: ${JSON.stringify(pkgProfile.hot)}`,
+        );
+        assert(
+          pkgProfile.hot.filter((row) => row.portable).every((row) => row.file === "pkg/helper.py"),
+          `profile subdir portable rows should only come from pkg/helper.py: ${JSON.stringify(pkgProfile.hot)}`,
+        );
+        assert(
+          JSON.stringify(snapshotTree(featureProfileRoot)) === JSON.stringify(profileRootBefore),
+          "profile subdir sibling import modified the workspace root",
+        );
+        assertNoNewProfileTemps("profile subdir sibling import");
+
+        const shadowCommands = [
+          ["profile shadow stdlib script", [pythonExe, "plain.py"]],
+          ["profile shadow stdlib -m", [pythonExe, "-m", "modplain"]],
+          ["profile shadow stdlib -c", [pythonExe, "-c", profileShadowCode]],
+        ];
+        for (const [shadowLabel, shadowCommand] of shadowCommands) {
+          const shadowProfile = await featureCall(shadowLabel, "profile", {
+            root: featureProfileShadowRoot,
+            command: shadowCommand,
+          });
+          featureValidateProfile(shadowLabel, shadowProfile);
+          assert(
+            JSON.stringify(shadowProfile.workload) === JSON.stringify(shadowCommand),
+            `${shadowLabel}: workload mismatch: ${JSON.stringify(shadowProfile.workload)}`,
+          );
+          const shadowComputeRow = shadowProfile.hot.find(
+            (row) => row.function === "compute" && row.file === "sample.py",
+          );
+          assert(
+            shadowComputeRow && shadowComputeRow.portable === true,
+            `${shadowLabel}: missing portable sample.py compute row: ${JSON.stringify(shadowProfile.hot)}`,
+          );
+          assert(
+            shadowProfile.pick?.function === "compute",
+            `${shadowLabel}: pick mismatch: ${JSON.stringify(shadowProfile.pick)}`,
+          );
+          assert(
+            JSON.stringify(snapshotTree(featureProfileShadowRoot)) === JSON.stringify(profileShadowRootBefore),
+            `${shadowLabel}: modified shadow workspace root`,
+          );
+          assertNoNewProfileTemps(shadowLabel);
+        }
+
+        const vendorCommand = [pythonExe, "vendor_workload.py"];
+        const vendorProfile = await featureCall("profile vendor exclusion", "profile", {
+          root: featureProfileRoot,
+          command: vendorCommand,
+        });
+        featureValidateProfile("profile vendor exclusion", vendorProfile);
+        assert(
+          JSON.stringify(vendorProfile.workload) === JSON.stringify(vendorCommand),
+          `profile vendor workload mismatch: ${JSON.stringify(vendorProfile.workload)}`,
+        );
+        const vendRow = vendorProfile.hot.find(
+          (row) => row.function === "vend" && row.file === "vendor/lib.py",
+        );
+        assert(vendRow, `profile vendor missing vendor/lib.py vend row: ${JSON.stringify(vendorProfile.hot)}`);
+        assert(vendRow.portable === false, `profile vendor row should not be portable: ${JSON.stringify(vendRow)}`);
+        assert(
+          !vendorProfile.hot.some((row) => row.file.startsWith("vendor/") && row.portable === true),
+          `profile vendor rows should never be portable: ${JSON.stringify(vendorProfile.hot)}`,
+        );
+        assert(
+          vendorProfile.hot.filter((row) => row.portable).every((row) => row.file === "sample.py"),
+          `profile vendor portable rows should be repo sample.py only: ${JSON.stringify(vendorProfile.hot)}`,
+        );
+        assert(
+          vendorProfile.pick?.function === "compute",
+          `profile vendor pick should be repo compute, not vend: ${JSON.stringify(vendorProfile.pick)}`,
+        );
+        assert(
+          JSON.stringify(snapshotTree(featureProfileRoot)) === JSON.stringify(profileRootBefore),
+          "profile vendor exclusion modified the workspace root",
+        );
+        assertNoNewProfileTemps("profile vendor exclusion");
+
+        const profileInterpreterCandidates = [
+          ...new Set([pythonExe, "python", "python3", "python3.11", "python3.11.exe"]),
+        ];
+        const availableProfileInterpreters = profileInterpreterCandidates.filter((candidate) => {
+          const probe = spawnSync(candidate, ["--version"], { encoding: "utf8" });
+          return !probe.error && probe.status === 0;
+        });
+        assert(
+          availableProfileInterpreters.includes(pythonExe),
+          `default profile interpreter '${pythonExe}' is not runnable; tested=${JSON.stringify(availableProfileInterpreters)}`,
+        );
+        for (const interpreter of availableProfileInterpreters) {
+          const interpreterCommand = [interpreter, "bench.py", "10"];
+          const interpreterLabel = `profile interpreter ${interpreter}`;
+          const interpreterProfile = await featureCall(interpreterLabel, "profile", {
+            root: featureProfileRoot,
+            command: interpreterCommand,
+          });
+          featureValidateProfile(interpreterLabel, interpreterProfile);
+          assert(
+            JSON.stringify(interpreterProfile.workload) === JSON.stringify(interpreterCommand),
+            `${interpreterLabel}: workload mismatch: ${JSON.stringify(interpreterProfile.workload)}`,
+          );
+          assert(
+            interpreterProfile.pick?.function === "compute",
+            `${interpreterLabel}: pick mismatch: ${JSON.stringify(interpreterProfile.pick)}`,
+          );
+          assertNoNewProfileTemps(interpreterLabel);
+        }
+        assert(
+          JSON.stringify(snapshotTree(featureProfileRoot)) === JSON.stringify(profileRootBefore),
+          "profile interpreter checks modified the workspace root",
+        );
+
+        await featureError("profile missing root", "profile", {}, "ZA_E_USAGE");
+        await featureError("profile missing command", "profile", { root: featureProfileRoot }, "ZA_E_USAGE");
+        await featureError("profile empty root", "profile", { root: "", command: [pythonExe, "bench.py"] }, "ZA_E_USAGE");
+        await featureError("profile non-string root", "profile", { root: 42, command: [pythonExe, "bench.py"] }, "ZA_E_USAGE");
+        await featureError("profile command not array", "profile", { root: featureProfileRoot, command: `${pythonExe} bench.py` }, "ZA_E_USAGE");
+        await featureError("profile command non-string item", "profile", { root: featureProfileRoot, command: [pythonExe, 123] }, "ZA_E_USAGE");
+        await featureError("profile empty command", "profile", { root: featureProfileRoot, command: [] }, "ZA_E_USAGE");
+        await featureError("profile command missing target", "profile", { root: featureProfileRoot, command: [pythonExe] }, "ZA_E_USAGE");
+        await featureError("profile empty script target", "profile", { root: featureProfileRoot, command: [pythonExe, ""] }, "ZA_E_USAGE");
+        await featureError("profile module missing name", "profile", { root: featureProfileRoot, command: [pythonExe, "-m"] }, "ZA_E_USAGE");
+        await featureError("profile option-like script", "profile", { root: featureProfileRoot, command: [pythonExe, "--help"] }, "ZA_E_USAGE");
+        await featureError("profile bad lang", "profile", { root: featureProfileRoot, command: [pythonExe, "bench.py"], lang: "node" }, "ZA_E_USAGE");
+        await featureError("profile allow_network", "profile", { root: featureProfileRoot, command: [pythonExe, "bench.py"], allow_network: true }, "ZA_E_USAGE");
+        const nonPythonError = await featureError(
+          "profile non-python command",
+          "profile",
+          { root: featureProfileRoot, command: ["node", "bench.js"] },
+          "ZA_E_USAGE",
+        );
+        assert(
+          String(nonPythonError?.message ?? "").includes("[python, -c, code ...]"),
+          `profile unsupported command message missing -c form: ${JSON.stringify(nonPythonError)}`,
+        );
+        for (const badExecutable of ["python3evil", "python-config", "pythonx"]) {
+          const badExecError = await featureError(
+            `profile loose python executable ${badExecutable}`,
+            "profile",
+            { root: featureProfileRoot, command: [badExecutable, "bench.py"] },
+            "ZA_E_USAGE",
+          );
+          assert(
+            String(badExecError?.message ?? "").includes("[python, -c, code ...]"),
+            `profile bad executable message missing -c form (${badExecutable}): ${JSON.stringify(badExecError)}`,
+          );
+        }
+        await featureError("profile unknown arg", "profile", { root: featureProfileRoot, command: [pythonExe, "bench.py"], nope: true }, "ZA_E_USAGE");
+        await featureError("profile timeout zero", "profile", { root: featureProfileRoot, command: [pythonExe, "bench.py"], timeout_ms: 0 }, "ZA_E_USAGE");
+        await featureError("profile timeout high", "profile", { root: featureProfileRoot, command: [pythonExe, "bench.py"], timeout_ms: 3600001 }, "ZA_E_USAGE");
+        await featureError("profile timeout non-int", "profile", { root: featureProfileRoot, command: [pythonExe, "bench.py"], timeout_ms: "1000" }, "ZA_E_USAGE");
+        const outsideRelative = path.relative(featureProfileRoot, path.join(featureProfileOutside, "outside.py"));
+        await featureError("profile relative script escape", "profile", { root: featureProfileRoot, command: [pythonExe, outsideRelative] }, "ZA_E_USAGE");
+        await featureError("profile absolute script escape", "profile", { root: featureProfileRoot, command: [pythonExe, path.join(featureProfileOutside, "outside.py")] }, "ZA_E_USAGE");
+        const missingScriptError = await featureError("profile missing script", "profile", { root: featureProfileRoot, command: [pythonExe, "missing_profile_script.py"] }, "ZA_E_NOT_FOUND");
+        assert(String(missingScriptError?.message ?? "").includes("missing_profile_script.py"), `profile missing script message mismatch: ${JSON.stringify(missingScriptError)}`);
+        await featureError("profile directory script", "profile", { root: featureProfileRoot, command: [pythonExe, "script-dir"] }, "ZA_E_NOT_FOUND");
+        await featureError("profile missing root dir", "profile", { root: path.join(featureProfileRoot, "missing-root"), command: [pythonExe, "bench.py"] }, "ZA_E_NOT_FOUND");
+        const missingAbsRoot = path.join(featureProfileRoot, "missing-abs-root");
+        const missingAbsRootResult = await profileFailureResponse(
+          "profile missing absolute root redaction",
+          { root: missingAbsRoot, command: [pythonExe, "bench.py"] },
+          "ZA_E_NOT_FOUND",
+        );
+        assert(
+          String(missingAbsRootResult.error?.message ?? "").includes("<root>"),
+          `profile missing absolute root should use <root>: ${JSON.stringify(missingAbsRootResult.error)}`,
+        );
+        assertProfileRedacted(
+          "profile missing absolute root redaction",
+          missingAbsRootResult.response,
+          missingAbsRootResult.error,
+          [missingAbsRoot, featureProfileRoot, os.tmpdir()],
+        );
+        const missingAbsScript = path.join(featureProfileRoot, "missing-abs-script.py");
+        const missingAbsScriptResult = await profileFailureResponse(
+          "profile missing absolute script redaction",
+          { root: featureProfileRoot, command: [pythonExe, missingAbsScript] },
+          "ZA_E_NOT_FOUND",
+        );
+        assert(
+          String(missingAbsScriptResult.error?.message ?? "").includes("<root>/missing-abs-script.py"),
+          `profile missing absolute script should use <root>/relative: ${JSON.stringify(missingAbsScriptResult.error)}`,
+        );
+        assertProfileRedacted(
+          "profile missing absolute script redaction",
+          missingAbsScriptResult.response,
+          missingAbsScriptResult.error,
+          [missingAbsScript, featureProfileRoot, os.tmpdir()],
+        );
+        const loudError = await featureError(
+          "profile output cap",
+          "profile",
+          { root: featureProfileRoot, command: [pythonExe, "loud_workload.py"], timeout_ms: 30_000 },
+          "ZA_E_ABORT",
+        );
+        assert(String(loudError?.message ?? "").toLowerCase().includes("output cap"), `profile output cap message mismatch: ${JSON.stringify(loudError)}`);
+        assert(
+          JSON.stringify(snapshotTree(featureProfileRoot)) === JSON.stringify(profileRootBefore),
+          "profile validation/output-cap failures modified the workspace root",
+        );
+        assertNoNewProfileTemps("profile validation and output cap");
+
+        const statsRedactResult = await profileFailureResponse(
+          "profile temp stats path redaction",
+          { root: featureProfileRoot, command: [pythonExe, "redact_stats_workload.py"], timeout_ms: 30_000 },
+          "ZA_E_ABORT",
+        );
+        const statsRedactMessage = String(statsRedactResult.error?.message ?? "");
+        assert(
+          statsRedactMessage.includes("<profile-temp>/profile_helper.py"),
+          `profile temp redaction missing helper placeholder: ${JSON.stringify(statsRedactResult.error)}`,
+        );
+        assert(
+          statsRedactMessage.includes("<profile-temp>/profile.json"),
+          `profile temp redaction missing stats placeholder: ${JSON.stringify(statsRedactResult.error)}`,
+        );
+        assert(
+          statsRedactMessage.includes("<root>"),
+          `profile temp redaction missing root placeholder: ${JSON.stringify(statsRedactResult.error)}`,
+        );
+        assertProfileRedacted(
+          "profile temp stats path redaction",
+          statsRedactResult.response,
+          statsRedactResult.error,
+          [featureProfileRoot, os.tmpdir(), "za-profile-"],
+        );
+        assert(
+          JSON.stringify(snapshotTree(featureProfileRoot)) === JSON.stringify(profileRootBefore),
+          "profile temp redaction failure modified the workspace root",
+        );
+        assertNoNewProfileTemps("profile temp redaction failure");
+
+        const failResponse = await request(
+          "tools/call",
+          {
+            name: "profile",
+            arguments: { root: featureProfileRoot, command: [pythonExe, "fail_workload.py"], timeout_ms: 30_000 },
+          },
+          60_000,
+        );
+        assert(failResponse.result?.isError === true, `profile nonzero workload should fail: ${textOf(failResponse)}`);
+        const failEnvelope = failResponse.result?.structuredContent;
+        assert(failEnvelope?.schema_version === 1 && failEnvelope?.ok === false, `profile failure envelope mismatch: ${JSON.stringify(failEnvelope)}`);
+        assert(failEnvelope?.error?.code === "ZA_E_ABORT", `profile nonzero workload code mismatch: ${JSON.stringify(failEnvelope?.error)}`);
+        assert(String(failEnvelope?.error?.message ?? "").includes("[REDACTED:credential]"), `profile failure missing credential placeholder: ${JSON.stringify(failEnvelope?.error)}`);
+        assert(typeof failEnvelope?.error?.hint === "string" && failEnvelope.error.hint.length > 0, `profile failure hint missing: ${JSON.stringify(failEnvelope?.error)}`);
+        assert(failEnvelope?.error?.retryable === false, `profile failure retryable should be false: ${JSON.stringify(failEnvelope?.error)}`);
+        assert(
+          failEnvelope?.error?.details &&
+            typeof failEnvelope.error.details === "object" &&
+            !Array.isArray(failEnvelope.error.details) &&
+            Object.keys(failEnvelope.error.details).length === 0,
+          `profile failure details should be {}: ${JSON.stringify(failEnvelope?.error)}`,
+        );
+        const failRaw = JSON.stringify(failResponse);
+        assert(!failRaw.includes(profileSecretValue) && !failRaw.includes(profileSecret), "profile failure leaked synthetic secret");
+        for (const key of ["warnings", "next", "artifacts"]) {
+          assert(Array.isArray(failEnvelope?.[key]) && failEnvelope[key].length === 0, `profile failure envelope.${key} should be []`);
+        }
+        assert(
+          JSON.stringify(snapshotTree(featureProfileRoot)) === JSON.stringify(profileRootBefore),
+          "profile nonzero failure modified the workspace root",
+        );
+        assertNoNewProfileTemps("profile failure");
+
+        const timeoutResponse = await request(
+          "tools/call",
+          {
+            name: "profile",
+            arguments: { root: featureProfileRoot, command: [pythonExe, "timeout_workload.py"], timeout_ms: 2000 },
+          },
+          30_000,
+        );
+        assert(timeoutResponse.result?.isError === true, `profile timeout should fail: ${textOf(timeoutResponse)}`);
+        const timeoutEnvelope = timeoutResponse.result?.structuredContent;
+        assert(timeoutEnvelope?.schema_version === 1 && timeoutEnvelope?.ok === false, `profile timeout envelope mismatch: ${JSON.stringify(timeoutEnvelope)}`);
+        assert(timeoutEnvelope?.error?.code === "ZA_E_TIMEOUT", `profile timeout code mismatch: ${JSON.stringify(timeoutEnvelope?.error)}`);
+        assert(String(timeoutEnvelope?.error?.message ?? "").includes("timed out"), `profile timeout message mismatch: ${JSON.stringify(timeoutEnvelope?.error)}`);
+        assert(timeoutEnvelope?.error?.retryable === false, `profile timeout retryable should be false: ${JSON.stringify(timeoutEnvelope?.error)}`);
+        for (const key of ["warnings", "next", "artifacts"]) {
+          assert(Array.isArray(timeoutEnvelope?.[key]) && timeoutEnvelope[key].length === 0, `profile timeout envelope.${key} should be []`);
+        }
+        const pidPath = path.join(featureProfileRoot, "profile-timeout.pid");
+        let pidText = "";
+        for (let attempt = 0; attempt < 30 && !pidText; attempt += 1) {
+          if (fs.existsSync(pidPath)) pidText = fs.readFileSync(pidPath, "utf8").trim();
+          if (!pidText) await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        assert(/^\d+ \d+$/.test(pidText), `profile timeout workload did not record parent+child pids: ${JSON.stringify(pidText)}`);
+        const timeoutPids = pidText.split(/\s+/).map(Number);
+        assert(timeoutPids[0] !== timeoutPids[1], `profile timeout parent/child pids should differ: ${JSON.stringify(timeoutPids)}`);
+        let timeoutAlive = timeoutPids.filter(profileProcessAlive);
+        for (let attempt = 0; attempt < 40 && timeoutAlive.length > 0; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          timeoutAlive = timeoutPids.filter(profileProcessAlive);
+        }
+        assert(
+          timeoutAlive.length === 0,
+          `profile timeout left workload process tree alive: pids=${JSON.stringify(timeoutAlive)}`,
+        );
+        assertNoNewProfileTemps("profile timeout");
+      }
     } finally {
       for (const dir of [
         featureSchemaDir,
@@ -1853,6 +2752,9 @@ def risky(
         featureRootD,
         featureRootE,
         featureRulesRoot,
+        featureProfileRoot,
+        featureProfileOutside,
+        featureProfileShadowRoot,
       ]) {
         fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }

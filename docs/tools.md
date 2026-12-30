@@ -1,11 +1,11 @@
 # MCP tools
 
 This is the public MCP surface. In the v0.1 scaffold the implemented CLI
-subcommands are `mcp`, `doctor`, `zig-api`, `analyze`, `report`, `map`, `rules`,
-`version`, and `help`. The tool-backed CLI subcommands
-(`analyze`, `report`, `map`, `rules`) call the same tool functions with the same
-argument object keys and print the same result envelope as MCP
-`structuredContent` (section 1.9); those four subcommands support `--help`.
+subcommands are `mcp`, `doctor`, `zig-api`, `analyze`, `profile`, `report`,
+`map`, `rules`, `version`, and `help`. The tool-backed CLI subcommands
+(`analyze`, `profile`, `report`, `map`, `rules`) call the same tool functions
+with the same argument object keys and print the same result envelope as MCP
+`structuredContent` (section 1.9); those five subcommands support `--help`.
 Legacy `doctor`/`zig-api`/`mcp`/`version`/`help` keep their existing behavior
 (`doctor --help` and `zig-api --help` are unknown-argument errors; `mcp --help`
 starts the server). The remaining catalog tools below are MCP-only or target CLI
@@ -19,6 +19,7 @@ MCP input contract; CLI flags are parsed into the same keys.
 - **Tool data schemas:** [`analyze.result`](../schemas/analyze.result.schema.json),
   [`record.result`](../schemas/record.result.schema.json),
   [`diff.result`](../schemas/diff.result.schema.json),
+  [`profile.result`](../schemas/profile.result.schema.json),
   [`report.result`](../schemas/report.result.schema.json),
   [`map.result`](../schemas/map.result.schema.json),
   [`rules.result`](../schemas/rules.result.schema.json)
@@ -215,9 +216,11 @@ Where it applies:
 - **CLI failures:** `printOutcome` in `src/main.zig` redacts failure `message`
   and `hint` before printing legacy CLI `doctor`/`zig-api` JSON;
   `cli.failureEnvelope` in `src/cli.zig` does the same for tool-backed CLI
-  `analyze`/`report`/`map`/`rules` failure envelopes (successful data is
-  untouched). CLI argv/usage-error stderr lines are also passed through
-  `secret_redact` before printing (section 1.9).
+  `analyze`/`profile`/`report`/`map`/`rules` failure envelopes (successful
+  data is untouched). CLI argv/usage-error stderr lines are also passed
+  through `secret_redact` before printing, and control bytes (`<0x20`, `0x7f`)
+  are escaped so stderr stays one line with no raw CR/LF/ESC/ANSI bytes
+  (section 1.9).
 - **Not applied to:** recorded case inputs/outputs, successful gate evidence
   fields, `analyze` results, successful tool data, arbitrary log/audit
   surfaces, or general report/case files. Case input/output secret scanning and
@@ -253,15 +256,16 @@ specific placeholder is used. Remaining limitations are listed in
 ### 1.9 CLI parity
 
 Implemented CLI commands in v0.1: `mcp`, `doctor`, `zig-api`, `analyze`,
-`report`, `map`, `rules`, `version`, and `help` (`--help`). Other catalog tools
-(`record`, `lock`, `diff`, `bench`, `fuzz`, `gate`, `profile`, `bridge`,
+`profile`, `report`, `map`, `rules`, `version`, and `help` (`--help`). Other
+catalog tools (`record`, `lock`, `diff`, `bench`, `fuzz`, `gate`, `bridge`,
 `enable`/`disable`, `go`, `shadow`, `app_*`, `package`) are MCP-only (where
 implemented) or target work; CLI-only `setup`, `trust`, `untrust`, `migrate`,
 and `self-check` are not implemented yet.
 
-`analyze`, `report`, `map`, and `rules` call the same tool functions as MCP
-with the same `Context` and argument keys. Output is a single pretty JSON
-object (2-space indent plus trailing newline) matching MCP `structuredContent`:
+`analyze`, `profile`, `report`, `map`, and `rules` call the same tool functions
+as MCP with the same `Context` and argument keys. Output is a single pretty
+JSON object (2-space indent plus trailing newline) matching MCP
+`structuredContent`:
 
 - **Success (exit 0):**
   `{"schema_version":1,"ok":true,"data":{...},"warnings":[],"next":[],"artifacts":[]}`
@@ -276,22 +280,30 @@ object (2-space indent plus trailing newline) matching MCP `structuredContent`:
   line is passed through `secret_redact`, so a malformed value or unknown flag
   token containing a recognized secret (for example `password=...` or
   `--token=ghp_...`) is rendered with `[REDACTED:<kind>]` and the raw secret is
-  not echoed.
-- On the tool-backed subcommands (`analyze`, `report`, `map`, `rules`),
-  `<command> --help` prints command usage to stdout and exits 0. Global
-  `help`/`--help` lists all implemented commands. Legacy `doctor`/`zig-api`
-  keep their existing argument behavior (`--help` is an unknown-argument error,
-  exit 2), `mcp --help` starts the server, and `version`/`--version` keep their
-  one-line output.
+  not echoed. Control bytes below `0x20` and `0x7f` are then escaped (`\n`,
+  `\r`, `\t`, or `\xNN`, including ESC as `\x1b`) so stderr is always one line
+  with no raw control or ANSI bytes.
+- On the tool-backed subcommands (`analyze`, `profile`, `report`, `map`,
+  `rules`), `<command> --help` prints command usage to stdout and exits 0.
+  Global `help`/`--help` lists all implemented commands. Legacy
+  `doctor`/`zig-api` keep their existing argument behavior (`--help` is an
+  unknown-argument error, exit 2), `mcp --help` starts the server, and
+  `version`/`--version` keep their one-line output.
 - `doctor`/`zig-api` keep their legacy data-only JSON output (no envelope
   `schema_version`); `mcp` stdout remains MCP protocol messages only.
 
 Flags use separate `--flag value` tokens. A value token that begins with `--`
 is treated as another flag and rejected as a missing value (exit 2, no side
 effects); the flag is never consumed as a value. To pass a literal path or
-text that begins with `--`, prefix it (for example `./--name`). `--flag=value`
-is not supported and is rejected as an unknown flag. `--unit-glob` and `--add`
-are the only repeatable flags. `--include-tests`/`--no-include-tests` and
+text that begins with `--` to those flags, prefix it (for example `./--name`).
+`--flag=value` is rejected as an unknown flag, with one exact-argv exception:
+`profile --command=ARG` appends `ARG` verbatim as the next `command` array item
+(repeatable; `ARG` may begin with `--`, contain `=`, or be empty). This lets a
+workload receive arguments such as `--vendor` or `--count=5` without changing
+argv (for example `profile --root ws --command python --command run.py
+--command=--vendor --command=--count=5`). Other `profile` flags keep the
+separate-token rule. `--unit-glob`, `--add`, and `profile --command` are the
+repeatable flags. `--include-tests`/`--no-include-tests` and
 `--include-evidence`/`--no-include-evidence` are paired boolean choices
 (specifying both or repeating either is a usage error). Integer syntax errors
 exit 2; range violations are enforced by the tool and return exit 1
@@ -300,6 +312,7 @@ exit 2; range violations are enforced by the tool and return exit 1
 | Command | Flags |
 |---|---|
 | `analyze` | `--root PATH` (required), `--lang LANG`, `--whole-app`, `--unit-glob GLOB` (repeatable -> `unit_globs`), `--include-tests`/`--no-include-tests` -> `include_tests`, `--max-units N` (`max_units`, 1..5000 enforced by tool) |
+| `profile` | `--root PATH` (required), `--command ARG` (repeatable, min 1 -> `command` argv array), `--command=ARG` (repeatable exact argv item, for values starting with `--` or empty strings), `--lang LANG`, `--timeout-ms N` (`timeout_ms`, 1..3600000 enforced by tool), `--allow-network` (`allow_network: true`; tool rejects it with `ZA_E_USAGE` in this scaffold) |
 | `report` | `--root PATH` (required), `--unit UNIT` (required), `--out PATH`, `--min-ms N` (`min_ms`, 0..600000 enforced by tool), `--include-evidence`/`--no-include-evidence` -> `include_evidence` |
 | `map` | `--root PATH` (optional; omitted leaves the default `.`), `--write`, `--check` (explicit opt-ins; read-only by default) |
 | `rules` | `--root PATH` (required), `--add TEXT` (repeatable -> `add`; omitted when none; explicit opt-in that writes/backs up `zig/RULES.md`) |
@@ -308,6 +321,8 @@ Examples:
 
 ```bash
 zig-anything analyze --root fixtures/slugify --lang python --unit-glob "*.py"
+zig-anything profile --root . --command python --command bench.py --timeout-ms 300000
+zig-anything profile --root . --command python --command tool.py --command=--vendor
 zig-anything report --root . --unit slugify --out out/report --no-include-evidence --min-ms 0
 zig-anything map --root . --check
 zig-anything rules --root . --add "Keep error codes stable"
@@ -328,7 +343,7 @@ rewritten.
 | `doctor` | MVP | no | no | Environment and workspace health. |
 | `zig_api` | MVP | no | no | Query the pinned Zig 0.17.1 docs bundle. |
 | `analyze` | MVP | no | no | Units, risks, dependencies, port order. |
-| `profile` | MVP | yes | no | Hot functions and batching advice. |
+| `profile` | MVP | yes | no | Hot functions and profiling advice. **Implemented (Python cProfile; MCP + CLI).** |
 | `bridge` | MVP | no | yes | Scaffold a Zig unit and host wrapper. |
 | `record` | MVP | yes | yes | Record original behavior. |
 | `lock` | MVP | no | yes | Reviewed cases lock for tamper detection. |
@@ -396,7 +411,7 @@ machine's values):
   "platform": { "os": "windows", "arch": "x86_64", "pointer_bits": 64 },
   "workspace": { "root": ".", "exists": true, "trusted": false, "note": "scaffold only: trust is not implemented; exec tools are not trust-gated" },
   "sandbox": { "tier": "off", "network": false, "note": "scaffold only: sandbox, network policy, and resource limits are not enforced" },
-  "mcp": { "protocol": "2025-06-18", "tools": 12 },
+  "mcp": { "protocol": "2025-06-18", "tools": 13 },
   "zig_ok": true,
   "status": "ok"
 }
@@ -547,7 +562,7 @@ Input:
     "root": { "type": "string" },
     "command": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "argv, no shell" },
     "lang": { "type": "string", "default": "auto" },
-    "timeout_ms": { "type": "integer", "default": 300000 },
+    "timeout_ms": { "type": "integer", "minimum": 1, "maximum": 3600000, "default": 300000 },
     "allow_network": { "type": "boolean", "default": false }
   },
   "additionalProperties": false
@@ -593,6 +608,100 @@ Result `data`:
 ```
 
 `next`: `go` with the chosen command/function, or `bridge` + `record` manually.
+
+**Scaffold note (Wave 16).** `profile` is implemented over MCP and as the
+`profile` CLI subcommand, with Python `cProfile` only in v0.1. It executes
+repository code as the server user (trusted-workspace model; no OS sandbox,
+network policy, or environment scrubbing), so only point it at a trusted
+workspace or disposable container/VM.
+
+- **Inputs.** `root` and non-empty `command` (argv, no shell, at most 256
+  entries; NUL bytes rejected) are required. `root` is canonicalized with
+  `path_jail` (existing directory, otherwise `ZA_E_NOT_FOUND`); relative
+  paths and scripts are jailed inside the canonical root. `lang` accepts
+  `auto` or `python` (other values return `ZA_E_USAGE`); `timeout_ms`
+  defaults to `300000` and must be `1..3600000`; `allow_network: true` returns
+  `ZA_E_USAGE` because the scaffold has no network sandbox. Unknown keys return
+  `ZA_E_USAGE`.
+- **Supported command forms.** `command[0]` must be a Python executable name
+  or path whose basename is `python` or `python.exe`, or `python<digits>` /
+  `python<digits>.<digits>` with an optional `.exe` suffix (case-insensitive;
+  for example `python`, `python3`, `python3.11`, `python3.11.exe`). Loose names
+  such as `python3evil`, `python-config`, or `pythonx` return `ZA_E_USAGE`
+  instead of being spawned. `command[1]` is either a script path inside `root`
+  (resolved through the path jail; escaping paths return `ZA_E_USAGE`,
+  missing/non-regular scripts return `ZA_E_NOT_FOUND`), `-m` followed by a
+  module name, or `-c` followed by code; error messages list all three forms.
+  Remaining entries are workload arguments. The selected executable runs with
+  `cwd = root` in a supervised child process with stdout/stderr capped at
+  1 MiB each, timeout enforcement, and process-tree kill.
+- **Helper isolation and Python context.** The stdlib-only cProfile helper is
+  written into the private temp directory and run as a script from there, not
+  via `python -c`, so the repository root is never `sys.path[0]` for helper
+  imports: repo-root files named `json.py`, `cProfile.py`, `pstats.py`, or
+  `runpy.py` cannot shadow the helper. After importing its own modules, the
+  helper removes its temp directory from `sys.path` and resets `sys.path` and
+  `sys.argv` to mimic a normal Python invocation before running the workload:
+  script mode sets `sys.path[0]` to the resolved script's directory (so
+  sibling imports such as `pkg/helper.py` work from `pkg/run.py`, and the
+  script directory wins over root) with `sys.argv[0]` as the script path;
+  `-m` mode sets `sys.path[0]` to `root` (`cwd`) and uses runpy's module-origin
+  `sys.argv[0]`; `-c` mode sets `sys.path[0] = ""` and `sys.argv[0] = "-c"`.
+  cProfile wraps the workload, and workload stdout/stderr remain captured by
+  the supervised runner, not mixed into the stats JSON.
+- **Temp stats and permissions.** The helper script and cProfile stats JSON
+  live in a unique `za-profile-*` directory under the system temp directory
+  (`TEMP`/`TMP` on Windows, `TMPDIR` or `/tmp` on POSIX), outside the
+  repository. On POSIX the directory is created with mode `0700` (further
+  masked by umask), and the helper writes the stats JSON with mode `0600` (the
+  helper script is also created `0600`), so other local users cannot read
+  cProfile data; on Windows the system temp directory's per-user ACL applies
+  (the mode is ignored). The whole directory is removed on success, failure,
+  and timeout. No repository files are written.
+- **CLI exact argv.** The CLI accepts repeatable `--command ARG` tokens and,
+  for workload argv items beginning with `--` (or empty strings), the exact
+  form `--command=ARG`; for example `--command=--vendor` or
+  `--command=--count=5`. Other flags keep the strict separate-token rule
+  (`--flag=value` is an unknown flag, and a following `--...` token is rejected
+  as a missing value). MCP's `command` array is unaffected and always takes
+  exact strings.
+- **Result subset.** `lang` is `"python"`; `workload` is the original argv;
+  `hot` contains cProfile rows sorted by `inclusive_ms` descending (ties:
+  `self_ms` descending, then function, file, line ascending), capped at the top
+  100. `inclusive_ms` and `self_ms` are non-negative, non-NaN/Inf numbers
+  rounded to 3 decimals; `calls` is the total pstats call count; `callers` is a
+  sorted deduplicated list of plain caller function names (capped at 32); `line`
+  is clamped to `>= 0`. Repository files are reported as `/`-separated paths
+  relative to `root`; non-repository frames use `<stdlib>`, `<built-in>`,
+  `<frozen ...>`, or similar `<...>` placeholders. Raw cProfile rows include
+  runtime/runpy/profiler wrapper frames, which remain non-portable.
+- **Portable and pick rules.** `portable` is true only when `file` resolves
+  inside `root`, the function name does not start with `<`, the path is not
+  under `tests`/`test`/`vendor` directories or a `test_*.py`/`*_test.py` file,
+  not under `site-packages`/`dist-packages`/`.venv`/`venv`/`__pycache__`/
+  `.zig-cache`/`zig-out`, and the file is not the workload entry script.
+  `signals` is always `[]` in this scaffold (not fabricated). `pick` is `null`
+  when no portable function exists; otherwise it is the highest-ranked (by the
+  same `hot` sort) outermost portable function, where outermost means no
+  caller is another portable repo function. `pick.batch` is `null`;
+  `pick.why` reports calls and inclusive-time share relative to the
+  `<module>` frame (or the hottest row when absent).
+- **Failures.** Invalid arguments/`lang`/command form/`allow_network`/script
+  escape return `ZA_E_USAGE`; missing root or script returns `ZA_E_NOT_FOUND`;
+  workload timeout returns `ZA_E_TIMEOUT`; non-zero exit/crash/spawn failure/
+  1 MiB output cap returns `ZA_E_ABORT`; stats read/parse/row-limit failure
+  returns `ZA_E_INTERNAL`. Error messages, hints, and the last 4096 bytes of
+  stderr are path- and secret-redacted: the canonical root is replaced with
+  `<root>`, an absolute `command[0]` interpreter path with `<interpreter>`, and the
+  profile temp directory/stats/helper paths with `<profile-temp>`,
+  `<profile-temp>/profile.json`, or `<profile-temp>/profile_helper.py`;
+  recognized secrets become `[REDACTED:<kind>]`. Missing-root errors show
+  `<root>` rather than echoing the raw root, and missing-script errors show
+  `<root>/<relative-path>`, so absolute paths and usernames are not exposed in
+  these validation errors. Error codes and MCP success-envelope shape are
+  unchanged. `hot` contains up to 100 rows; no child stdout is included in
+  success data. See also [`threat-model.md`](threat-model.md) for
+  execution/trust boundaries.
 
 ---
 

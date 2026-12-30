@@ -16,6 +16,7 @@ test {
     _ = @import("doctor.zig");
     _ = @import("zig_api.zig");
     _ = @import("analyze_tool.zig");
+    _ = @import("profile_tool.zig");
     _ = @import("units.zig");
     _ = @import("unit_tool.zig");
     _ = @import("record_tool.zig");
@@ -149,7 +150,8 @@ fn cliUsageErrorMessage(
     args: anytype,
 ) ![]const u8 {
     const message = try std.fmt.allocPrint(arena, format, args);
-    return try secret_redact.redact(arena, message);
+    const redacted = try secret_redact.redact(arena, message);
+    return try cli.escapeControls(arena, redacted);
 }
 
 fn cliUsageErrorAndExit(init: std.process.Init, comptime format: []const u8, args: anytype) !void {
@@ -345,6 +347,7 @@ fn printUsage(init: std.process.Init) !void {
     try printLine(init, "  zig-anything doctor [--root .]   Check Zig and workspace health", .{});
     try printLine(init, "  zig-anything zig-api --symbol NAME | --query TEXT", .{});
     try printLine(init, "  zig-anything analyze --root PATH [options]", .{});
+    try printLine(init, "  zig-anything profile --root PATH --command ARG [options]", .{});
     try printLine(init, "  zig-anything report --root PATH --unit UNIT [options]", .{});
     try printLine(init, "  zig-anything map [--root PATH] [--write] [--check]", .{});
     try printLine(init, "  zig-anything rules --root PATH [--add TEXT]...", .{});
@@ -400,4 +403,14 @@ test "CLI usage error messages redact secrets and stay one line" {
     try std.testing.expect(std.mem.indexOf(u8, parser_message, "[REDACTED:credential]") != null);
     try std.testing.expect(std.mem.indexOf(u8, parser_message, "CLI_PROBE_SECRET_1234") == null);
     try std.testing.expect(std.mem.indexOfScalar(u8, parser_message, '\n') == null);
+
+    const control_message = try cliUsageErrorMessage(
+        arena,
+        "zig-anything: unknown command or flag '{s}'",
+        .{"evil\nline\r\t\x1b[31mred"},
+    );
+    try std.testing.expect(std.mem.indexOf(u8, control_message, "evil\\nline\\r\\t\\x1b[31mred") != null);
+    for (control_message) |byte| {
+        try std.testing.expect(byte >= 0x20 and byte != 0x7f);
+    }
 }
